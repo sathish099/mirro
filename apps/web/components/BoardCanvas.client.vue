@@ -249,14 +249,29 @@ function onWheel(e: WheelEvent) {
   pan.y = sy - worldBefore.y * zoom.value
 }
 
+function isEditableTarget(el: Element | null): boolean {
+  if (!el) return false
+  const tag = el.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable
+}
+
 function onKeyDown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    connectorSourceId.value = null
+    activeTool.value = 'select'
+    editingId.value = null
+    selectedId.value = null
+    return
+  }
+
   if (!canEdit.value) return
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+    if (isEditableTarget(document.activeElement)) return
     e.preventDefault()
     if (e.shiftKey) board.redo()
     else board.undo()
   } else if (e.key === 'Delete' || e.key === 'Backspace') {
-    if (selectedId.value && document.activeElement?.tagName !== 'TEXTAREA') {
+    if (selectedId.value && !isEditableTarget(document.activeElement)) {
       board.deleteObject(selectedId.value)
       selectedId.value = null
     }
