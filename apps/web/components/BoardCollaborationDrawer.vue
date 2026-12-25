@@ -20,6 +20,7 @@ const versionLabel = ref('')
 const shareRole = ref<'editor' | 'commenter' | 'viewer'>('viewer')
 const shareUrl = ref('')
 const statusMessage = ref('')
+const errorMessage = ref('')
 
 const authHeaders = computed(() => ({
   Authorization: `Bearer ${props.token}`,
@@ -30,75 +31,122 @@ const canWrite = computed(() => props.role === 'owner' || props.role === 'editor
 const canComment = computed(() => ['owner', 'editor', 'commenter'].includes(props.role))
 
 async function loadComments() {
-  const res = await fetch(`${apiBase}/api/boards/${props.boardId}/comments`, {
-    headers: { Authorization: `Bearer ${props.token}` },
-  })
-  if (res.ok) {
+  try {
+    const res = await fetch(`${apiBase}/api/boards/${props.boardId}/comments`, {
+      headers: { Authorization: `Bearer ${props.token}` },
+    })
+    if (!res.ok) {
+      errorMessage.value = 'Failed to load comments.'
+      return
+    }
     const data = await res.json()
     comments.value = data.comments || []
+  } catch {
+    errorMessage.value = 'Network error loading comments.'
   }
 }
 
 async function postComment() {
   if (!commentBody.value.trim()) return
-  const res = await fetch(`${apiBase}/api/boards/${props.boardId}/comments`, {
-    method: 'POST',
-    headers: authHeaders.value,
-    body: JSON.stringify({
-      body: commentBody.value.trim(),
-      objectId: attachObject.value ? props.selectedObjectId : null,
-    }),
-  })
-  if (res.ok) {
+  errorMessage.value = ''
+  statusMessage.value = ''
+  try {
+    const res = await fetch(`${apiBase}/api/boards/${props.boardId}/comments`, {
+      method: 'POST',
+      headers: authHeaders.value,
+      body: JSON.stringify({
+        body: commentBody.value.trim(),
+        objectId: attachObject.value ? props.selectedObjectId : null,
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      errorMessage.value = data.error || 'Failed to post comment.'
+      return
+    }
     commentBody.value = ''
     statusMessage.value = 'Comment posted'
     await loadComments()
+  } catch {
+    errorMessage.value = 'Network error posting comment.'
   }
 }
 
 async function loadVersions() {
-  const res = await fetch(`${apiBase}/api/boards/${props.boardId}/versions`, {
-    headers: { Authorization: `Bearer ${props.token}` },
-  })
-  if (res.ok) {
+  try {
+    const res = await fetch(`${apiBase}/api/boards/${props.boardId}/versions`, {
+      headers: { Authorization: `Bearer ${props.token}` },
+    })
+    if (!res.ok) {
+      errorMessage.value = 'Failed to load version history.'
+      return
+    }
     const data = await res.json()
     versions.value = data.versions || []
+  } catch {
+    errorMessage.value = 'Network error loading versions.'
   }
 }
 
 async function createVersion() {
-  const res = await fetch(`${apiBase}/api/boards/${props.boardId}/versions`, {
-    method: 'POST',
-    headers: authHeaders.value,
-    body: JSON.stringify({ label: versionLabel.value.trim() || undefined }),
-  })
-  if (res.ok) {
+  errorMessage.value = ''
+  statusMessage.value = ''
+  try {
+    const res = await fetch(`${apiBase}/api/boards/${props.boardId}/versions`, {
+      method: 'POST',
+      headers: authHeaders.value,
+      body: JSON.stringify({ label: versionLabel.value.trim() || undefined }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      errorMessage.value = data.error || 'Failed to save snapshot.'
+      return
+    }
     versionLabel.value = ''
     statusMessage.value = 'Saved version snapshot'
     await loadVersions()
+  } catch {
+    errorMessage.value = 'Network error saving snapshot.'
   }
 }
 
 async function restoreSnapshot(versionId: number) {
-  const res = await fetch(`${apiBase}/api/boards/${props.boardId}/versions/${versionId}/restore`, {
-    method: 'POST',
-    headers: authHeaders.value,
-  })
-  if (res.ok) {
+  errorMessage.value = ''
+  statusMessage.value = ''
+  try {
+    const res = await fetch(`${apiBase}/api/boards/${props.boardId}/versions/${versionId}/restore`, {
+      method: 'POST',
+      headers: authHeaders.value,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      errorMessage.value = data.error || 'Failed to restore snapshot.'
+      return
+    }
     statusMessage.value = `Restored version #${versionId}`
+  } catch {
+    errorMessage.value = 'Network error restoring snapshot.'
   }
 }
 
 async function generateShareLink() {
-  const res = await fetch(`${apiBase}/api/boards/${props.boardId}/share-links`, {
-    method: 'POST',
-    headers: authHeaders.value,
-    body: JSON.stringify({ role: shareRole.value }),
-  })
-  if (res.ok) {
-    const data = await res.json()
+  errorMessage.value = ''
+  statusMessage.value = ''
+  try {
+    const res = await fetch(`${apiBase}/api/boards/${props.boardId}/share-links`, {
+      method: 'POST',
+      headers: authHeaders.value,
+      body: JSON.stringify({ role: shareRole.value }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      errorMessage.value = data.error || 'Failed to create share link.'
+      return
+    }
     shareUrl.value = `${window.location.origin}/?share=${data.shareToken}`
     statusMessage.value = 'Share link ready'
+  } catch {
+    errorMessage.value = 'Network error creating share link.'
   }
 }
 
@@ -116,7 +164,10 @@ onMounted(() => {
       <button class="flex-1 rounded py-1" :class="activeTab === 'share' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'share'">Share</button>
     </div>
 
-    <p v-if="statusMessage" class="mb-2 rounded bg-emerald-950/80 px-2 py-1 text-[11px] text-emerald-300">
+    <p v-if="errorMessage" role="alert" class="mb-2 rounded bg-rose-950/80 px-2 py-1 text-[11px] text-rose-300">
+      {{ errorMessage }}
+    </p>
+    <p v-if="statusMessage" role="status" class="mb-2 rounded bg-emerald-950/80 px-2 py-1 text-[11px] text-emerald-300">
       {{ statusMessage }}
     </p>
 

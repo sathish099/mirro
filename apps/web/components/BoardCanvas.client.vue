@@ -8,6 +8,10 @@ const props = defineProps<{
   role?: string
 }>()
 
+const emit = defineEmits<{
+  (e: 'select', id: string | null): void
+}>()
+
 const config = useRuntimeConfig()
 const board = useBoardYjs({
   boardId: props.boardId,
@@ -22,7 +26,17 @@ const pan = reactive({ x: 0, y: 0 })
 const zoom = ref(1)
 const activeTool = ref<'select' | BoardObjectType>('select')
 const selectedId = ref<string | null>(null)
+const editingId = ref<string | null>(null)
 const connectorSourceId = ref<string | null>(null)
+
+watch(selectedId, (id) => {
+  emit('select', id)
+})
+
+const canEdit = computed(() => {
+  const r = props.role || 'editor'
+  return r === 'owner' || r === 'editor'
+})
 
 type DragState =
   | { mode: 'pan'; startX: number; startY: number; origX: number; origY: number }
@@ -45,7 +59,15 @@ const visibleObjects = computed(() => {
   const maxY = (height - pan.y + margin) / zoom.value
 
   return objectList.value.filter((obj) => {
-    if (obj.type === 'connector') return true
+    if (obj.type === 'connector') {
+      const { x1, y1, x2, y2 } = connectorEndpoints(obj)
+      return (
+        Math.max(x1, x2) >= minX &&
+        Math.min(x1, x2) <= maxX &&
+        Math.max(y1, y2) >= minY &&
+        Math.min(y1, y2) <= maxY
+      )
+    }
     return obj.x + obj.w >= minX && obj.x <= maxX && obj.y + obj.h >= minY && obj.y <= maxY
   })
 })
@@ -80,8 +102,9 @@ function defaultSize(type: BoardObjectType) {
 function onCanvasPointerDown(e: PointerEvent) {
   const world = screenToWorld(e.clientX, e.clientY)
 
-  if (e.button === 1 || e.shiftKey || activeTool.value === 'select') {
+  if (!canEdit.value || e.button === 1 || e.shiftKey || activeTool.value === 'select') {
     selectedId.value = null
+    editingId.value = null
     dragState = { mode: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y }
     return
   }
@@ -102,8 +125,22 @@ function onCanvasPointerDown(e: PointerEvent) {
   activeTool.value = 'select'
 }
 
+function startEditing(id: string, e: MouseEvent) {
+  if (!canEdit.value) return
+  editingId.value = id
+  const target = e.currentTarget as HTMLElement | null
+  nextTick(() => {
+    target?.querySelector('textarea')?.focus()
+  })
+}
+
 function onObjectPointerDown(e: PointerEvent, obj: BoardObject) {
   e.stopPropagation()
+
+  if (!canEdit.value) {
+    selectedId.value = obj.id
+    return
+  }
 
   if (activeTool.value === 'connector') {
     if (!connectorSourceId.value) {
@@ -129,6 +166,9 @@ function onObjectPointerDown(e: PointerEvent, obj: BoardObject) {
   }
 
   selectedId.value = obj.id
+  if (editingId.value && editingId.value !== obj.id) {
+    editingId.value = null
+  }
   dragState = {
     mode: 'move',
     id: obj.id,
@@ -140,6 +180,7 @@ function onObjectPointerDown(e: PointerEvent, obj: BoardObject) {
 }
 
 function onResizePointerDown(e: PointerEvent, obj: BoardObject) {
+  if (!canEdit.value) return
   e.stopPropagation()
   dragState = {
     mode: 'resize',
@@ -190,6 +231,7 @@ function onWheel(e: WheelEvent) {
 }
 
 function onKeyDown(e: KeyboardEvent) {
+  if (!canEdit.value) return
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
     e.preventDefault()
     if (e.shiftKey) board.redo()
@@ -233,7 +275,8 @@ onBeforeUnmount(() => {
       <button
         v-for="tool in (['select', 'sticky', 'rect', 'ellipse', 'text', 'connector', 'frame'] as const)"
         :key="tool"
-        class="rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition"
+        :disabled="!canEdit && tool !== 'select'"
+        class="rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition disabled:opacity-40"
         :class="activeTool === tool ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
         @click="activeTool = tool; connectorSourceId = null"
       >
@@ -242,12 +285,16 @@ onBeforeUnmount(() => {
 
       <span class="mx-1 h-4 w-px bg-slate-700" />
 
-      <button class="rounded-lg bg-slate-800 px-2 py-1 text-xs disabled:opacity-40" :disabled="!board.canUndo.value" @click="board.undo()">
+      <button class="rounded-lg bg-slate-800 px-2 py-1 text-xs disabled:opacity-40" :disabled="!canEdit || !board.canUndo.value" @click="board.undo()">
         Undo
       </button>
-      <button class="rounded-lg bg-slate-800 px-2 py-1 text-xs disabled:opacity-40" :disabled="!board.canRedo.value" @click="board.redo()">
+      <button class="rounded-lg bg-slate-800 px-2 py-1 text-xs disabled:opacity-40" :disabled="!canEdit || !board.canRedo.value" @click="board.redo()">
         Redo
       </button>
+
+      <span v-if="!canEdit" class="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+        {{ props.role === 'commenter' ? 'Comment only' : 'View only' }}
+      </span>
 
       <span class="mx-1 h-4 w-px bg-slate-700" />
 
@@ -272,7 +319,7 @@ onBeforeUnmount(() => {
         :style="{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }"
       >
         <!-- Connectors SVG Overlay -->
-        <svg class="pointer-events-none overflow-visible" width="1" height="1">
+        <svg class="pointer-events-none absolute top-0 left-0 overflow-visible" width="1" height="1">
           <template v-for="obj in visibleObjects" :key="`conn-${obj.id}`">
             <line
               v-if="obj.type === 'connector'"
@@ -302,26 +349,36 @@ onBeforeUnmount(() => {
               color: obj.type === 'text' ? '#f8fafc' : '#0f172a',
             }"
             @pointerdown="(e) => onObjectPointerDown(e, obj)"
+            @dblclick.stop="(e) => startEditing(obj.id, e)"
           >
             <textarea
               :value="obj.text"
+              :readonly="!canEdit"
               class="h-full w-full resize-none bg-transparent p-2 text-sm outline-none"
-              :class="obj.type === 'frame' ? 'text-xs font-semibold text-sky-200' : ''"
-              @pointerdown.stop
-              @input="(e) => board.updateObject(obj.id, { text: (e.target as HTMLTextAreaElement).value })"
+              :class="[
+                obj.type === 'frame' ? 'text-xs font-semibold text-sky-200' : '',
+                editingId === obj.id ? 'pointer-events-auto cursor-text' : 'pointer-events-none',
+              ]"
+              @pointerdown="(e) => editingId === obj.id && e.stopPropagation()"
+              @blur="editingId === obj.id && (editingId = null)"
+              @input="(e) => canEdit && board.updateObject(obj.id, { text: (e.target as HTMLTextAreaElement).value })"
             />
             <div
+              v-if="canEdit"
               class="absolute right-0 bottom-0 h-3.5 w-3.5 cursor-nwse-resize rounded-tl bg-indigo-500"
               @pointerdown="(e) => onResizePointerDown(e, obj)"
             />
           </div>
         </template>
 
-        <!-- Remote Awareness Cursors -->
+      </div>
+
+      <!-- Remote Awareness Cursors (screen-space, outside transformed canvas) -->
+      <div class="pointer-events-none absolute inset-0 z-30 overflow-hidden">
         <div
           v-for="cursor in board.cursors.value"
           :key="cursor.clientId"
-          class="pointer-events-none fixed z-30 transition-transform duration-75"
+          class="absolute top-0 left-0 transition-transform duration-75"
           :style="{
             transform: `translate(${cursor.x * zoom + pan.x}px, ${cursor.y * zoom + pan.y}px)`,
           }"
