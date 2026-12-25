@@ -8,6 +8,10 @@ const props = defineProps<{
   role?: string
 }>()
 
+const emit = defineEmits<{
+  (e: 'select', id: string | null): void
+}>()
+
 const config = useRuntimeConfig()
 const board = useBoardYjs({
   boardId: props.boardId,
@@ -24,6 +28,10 @@ const activeTool = ref<'select' | BoardObjectType>('select')
 const selectedId = ref<string | null>(null)
 const editingId = ref<string | null>(null)
 const connectorSourceId = ref<string | null>(null)
+
+watch(selectedId, (id) => {
+  emit('select', id)
+})
 
 const canEdit = computed(() => {
   const r = props.role || 'editor'

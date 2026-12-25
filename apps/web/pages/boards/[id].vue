@@ -4,6 +4,7 @@ const boardId = computed(() => String(route.params.id || ''))
 const token = computed(() => String(route.query.token || ''))
 const userName = computed(() => String(route.query.name || 'Editor'))
 const role = computed(() => String(route.query.role || 'editor'))
+const selectedObjectId = ref<string | null>(null)
 </script>
 
 <template>
@@ -14,12 +15,13 @@ const role = computed(() => String(route.query.role || 'editor'))
         :token="token"
         :user-name="userName"
         :role="role"
+        @select="selectedObjectId = $event"
       />
       <BoardCollaborationDrawer
         :board-id="boardId"
         :token="token"
         :role="role"
-        :selected-object-id="null"
+        :selected-object-id="selectedObjectId"
       />
     </template>
     <div v-else class="flex h-screen items-center justify-center bg-slate-950 text-sm text-slate-400">
