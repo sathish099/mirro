@@ -23,97 +23,138 @@ async function submitAuth() {
     ? { email: email.value, username: username.value, password: password.value }
     : { email: email.value, password: password.value }
 
-  const res = await fetch(`${apiBase}${endpoint}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  })
-  const data = await res.json()
-  if (!res.ok) {
-    errorMsg.value = data.error || 'Authentication failed'
-    return
-  }
+  try {
+    const res = await fetch(`${apiBase}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      errorMsg.value = data.error || 'Authentication failed'
+      return
+    }
 
-  user.value = data.user
-  localStorage.setItem('mirro_user', JSON.stringify(data.user))
-  await loadWorkspaceData()
+    user.value = data.user
+    localStorage.setItem('mirro_user', JSON.stringify(data.user))
+    await loadWorkspaceData()
+  } catch {
+    errorMsg.value = 'Network error. Please try again.'
+  }
 }
 
 async function loadWorkspaceData() {
   if (!user.value) return
-  const [wsRes, notifRes] = await Promise.all([
-    fetch(`${apiBase}/api/workspaces?userId=${encodeURIComponent(user.value.id)}`),
-    fetch(`${apiBase}/api/notifications?userId=${encodeURIComponent(user.value.id)}`),
-  ])
-  if (wsRes.ok) {
-    const wsData = await wsRes.json()
-    workspaces.value = wsData.workspaces || []
-    boards.value = wsData.boards || []
-  }
-  if (notifRes.ok) {
-    const nData = await notifRes.json()
-    notifications.value = nData.notifications || []
+  try {
+    const [wsRes, notifRes] = await Promise.all([
+      fetch(`${apiBase}/api/workspaces?userId=${encodeURIComponent(user.value.id)}`),
+      fetch(`${apiBase}/api/notifications?userId=${encodeURIComponent(user.value.id)}`),
+    ])
+    if (wsRes.ok) {
+      const wsData = await wsRes.json()
+      workspaces.value = wsData.workspaces || []
+      boards.value = wsData.boards || []
+    } else {
+      errorMsg.value = 'Failed to load workspaces.'
+    }
+    if (notifRes.ok) {
+      const nData = await notifRes.json()
+      notifications.value = nData.notifications || []
+    }
+  } catch {
+    errorMsg.value = 'Could not reach the server to load workspace data.'
   }
 }
 
 async function createBoard() {
   if (!user.value || !workspaces.value[0] || !newBoardTitle.value.trim()) return
-  const res = await fetch(`${apiBase}/api/workspaces/${workspaces.value[0].id}/boards`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: newBoardTitle.value.trim(), ownerId: user.value.id }),
-  })
-  if (res.ok) {
-    const created = await res.json()
+  errorMsg.value = ''
+  try {
+    const res = await fetch(`${apiBase}/api/workspaces/${workspaces.value[0].id}/boards`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: newBoardTitle.value.trim(), ownerId: user.value.id }),
+    })
+    const created = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      errorMsg.value = created.error || 'Failed to create board.'
+      return
+    }
     newBoardTitle.value = ''
     await router.push({
       path: `/boards/${created.boardId}`,
       query: { token: created.token, name: user.value.username, role: 'owner' },
     })
+  } catch {
+    errorMsg.value = 'Network error while creating board.'
   }
 }
 
 async function openBoard(boardId: string, role = 'editor') {
   if (!user.value) return
-  const res = await fetch(`${apiBase}/api/boards/${boardId}/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ userId: user.value.id, role }),
-  })
-  if (res.ok) {
-    const data = await res.json()
+  errorMsg.value = ''
+  try {
+    const res = await fetch(`${apiBase}/api/boards/${boardId}/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: user.value.id, role }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      errorMsg.value = data.error || 'Failed to open board.'
+      return
+    }
     await router.push({
       path: `/boards/${boardId}`,
       query: { token: data.token, name: user.value.username, role: data.role },
     })
+  } catch {
+    errorMsg.value = 'Network error while opening board.'
   }
 }
 
 async function markRead(id: string) {
-  await fetch(`${apiBase}/api/notifications/${id}/read`, { method: 'POST' })
-  await loadWorkspaceData()
+  try {
+    const res = await fetch(`${apiBase}/api/notifications/${id}/read`, { method: 'POST' })
+    if (!res.ok) {
+      errorMsg.value = 'Failed to mark notification as read.'
+      return
+    }
+    await loadWorkspaceData()
+  } catch {
+    errorMsg.value = 'Network error while updating notification.'
+  }
 }
 
 onMounted(async () => {
   const saved = localStorage.getItem('mirro_user')
   if (saved) {
-    user.value = JSON.parse(saved)
+    try {
+      user.value = JSON.parse(saved)
+    } catch {
+      localStorage.removeItem('mirro_user')
+    }
   }
 
   const shareToken = route.query.share ? String(route.query.share) : ''
   if (shareToken) {
-    const res = await fetch(`${apiBase}/api/share-links/${shareToken}/redeem`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: user.value?.id }),
-    })
-    if (res.ok) {
-      const redeemed = await res.json()
-      await router.replace({
-        path: `/boards/${redeemed.boardId}`,
-        query: { token: redeemed.token, name: user.value?.username || 'Guest', role: redeemed.role },
+    try {
+      const res = await fetch(`${apiBase}/api/share-links/${shareToken}/redeem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.value?.id }),
       })
-      return
+      if (res.ok) {
+        const redeemed = await res.json()
+        await router.replace({
+          path: `/boards/${redeemed.boardId}`,
+          query: { token: redeemed.token, name: user.value?.username || 'Guest', role: redeemed.role },
+        })
+        return
+      }
+      errorMsg.value = 'Share link is invalid or expired.'
+    } catch {
+      errorMsg.value = 'Network error while redeeming share link.'
     }
   }
 
@@ -150,6 +191,10 @@ onMounted(async () => {
           <button class="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium" @click="createBoard">Create Board</button>
         </div>
       </header>
+
+      <p v-if="errorMsg" role="alert" class="rounded-lg border border-rose-900 bg-rose-950/60 px-3 py-2 text-xs text-rose-300">
+        {{ errorMsg }}
+      </p>
 
       <section class="grid gap-6 md:grid-cols-3">
         <div class="space-y-2 md:col-span-2">
