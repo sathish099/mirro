@@ -6,6 +6,17 @@ import { requireAuth, requireUserAuth, requireRole, signBoardToken, signUserToke
 
 export const collabRouter = Router();
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+for (const paramName of ['boardId', 'workspaceId', 'id'] as const) {
+  collabRouter.param(paramName, (_req, res, next, val) => {
+    if (!UUID_RE.test(String(val))) {
+      res.status(400).json({ error: 'Invalid identifier format' });
+      return;
+    }
+    next();
+  });
+}
+
 const LEGACY_PASSWORD_SALT = process.env.AUTH_SALT || 'mirro-dev-salt';
 
 function hashPassword(password: string): string {
