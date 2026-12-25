@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: mirro-server
+    runtime: node
+    plan: free
+    buildCommand: bun install && bun --filter @mirro/server run build
+    startCommand: bun --filter @mirro/server run start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: ENABLE_EVAL_HOOKS
+        value: "false"
+      - key: DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: AUTH_SALT
+        generateValue: true
+      - key: LLM_API_KEY
+        sync: false

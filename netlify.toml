@@ -1,0 +1,8 @@
+[build]
+  command = "bun --filter @mirro/web run build"
+  publish = "apps/web/.output/public"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

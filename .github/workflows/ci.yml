@@ -1,0 +1,49 @@
+name: Mirro Harness CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: mirro-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mirro
+          POSTGRES_PASSWORD: mirro
+          POSTGRES_DB: mirro
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: stable
+
+      - run: bun --version
+      - run: bun install --frozen-lockfile
+      - run: bun --cwd apps/server run tsc -- --noEmit
+      - run: bun --cwd apps/worker run tsc -- --noEmit
+      - run: bun --cwd apps/server run build
+      - run: bun --cwd apps/worker run build
