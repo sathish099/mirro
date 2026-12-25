@@ -15,6 +15,7 @@ import {
 } from 'y-protocols/awareness';
 import { initDb } from './db';
 import { getOrLoadDoc } from './yjsStore';
+import { createRedisClient } from './redisConfig';
 import { evalRouter } from './routes/eval';
 import { collabRouter } from './routes/collab';
 import { aiRouter } from './routes/ai';
@@ -117,8 +118,29 @@ function extractToken(req: http.IncomingMessage, url: URL): string | null {
   return queryToken ? queryToken.trim() : null;
 }
 
+const AI_UPDATE_CHANNEL = 'mirro:board-updates';
+
 async function main() {
   await initDb();
+
+  // Subscribe to AI worker Yjs deltas so live rooms receive atomic updates
+  const aiSubscriber = createRedisClient();
+  aiSubscriber.on('error', (err) => {
+    console.error('[redis-sub] error:', err.message);
+  });
+  await aiSubscriber.subscribe(AI_UPDATE_CHANNEL);
+  aiSubscriber.on('message', (channel, message) => {
+    if (channel !== AI_UPDATE_CHANNEL) return;
+    try {
+      const parsed = JSON.parse(message) as { boardId?: string; update?: string };
+      if (!parsed.boardId || !parsed.update) return;
+      const room = rooms.get(parsed.boardId);
+      if (!room) return;
+      Y.applyUpdate(room.doc, Buffer.from(parsed.update, 'base64'), 'ai-worker-pubsub');
+    } catch (err) {
+      console.error('[redis-sub] failed to apply AI update:', err);
+    }
+  });
 
   const app = express();
   app.use(cors());
