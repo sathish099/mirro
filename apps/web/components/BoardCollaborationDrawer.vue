@@ -22,6 +22,23 @@ const shareRole = ref<'editor' | 'commenter' | 'viewer'>('viewer')
 const shareUrl = ref('')
 const statusMessage = ref('')
 const errorMessage = ref('')
+const isSubmitting = ref(false)
+
+function formatDate(iso?: string) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
+}
+
+async function copyShareUrl() {
+  if (!shareUrl.value) return
+  try {
+    await navigator.clipboard.writeText(shareUrl.value)
+    statusMessage.value = 'Share link copied'
+  } catch {
+    errorMessage.value = 'Could not copy link to clipboard.'
+  }
+}
 
 const authHeaders = computed(() => ({
   Authorization: `Bearer ${props.token}`,
@@ -112,8 +129,10 @@ async function createVersion() {
 }
 
 async function restoreSnapshot(versionId: number) {
+  if (!window.confirm(`Restore version #${versionId}? Current board state will be replaced.`)) return
   errorMessage.value = ''
   statusMessage.value = ''
+  isSubmitting.value = true
   try {
     const res = await fetch(`${apiBase}/api/boards/${props.boardId}/versions/${versionId}/restore`, {
       method: 'POST',
@@ -127,6 +146,8 @@ async function restoreSnapshot(versionId: number) {
     statusMessage.value = `Restored version #${versionId}`
   } catch {
     errorMessage.value = 'Network error restoring snapshot.'
+  } finally {
+    isSubmitting.value = false
   }
 }
 
@@ -214,10 +235,13 @@ onMounted(() => {
       </form>
 
       <div class="flex-1 space-y-1.5 overflow-y-auto pr-1">
+        <p v-if="comments.length === 0" class="rounded-lg border border-dashed border-slate-800 p-3 text-center text-[11px] text-slate-400">
+          No comments yet.
+        </p>
         <div v-for="c in comments" :key="c.id" class="rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-xs">
-          <div class="flex justify-between text-[10px] text-slate-400">
+          <div class="flex justify-between gap-2 text-[10px] text-slate-400">
             <span>@{{ c.author_username || 'member' }}</span>
-            <span v-if="c.object_id">pinned</span>
+            <span>{{ c.object_id ? 'pinned · ' : '' }}{{ formatDate(c.created_at) }}</span>
           </div>
           <p class="mt-1 text-slate-200">{{ c.body }}</p>
         </div>
@@ -235,12 +259,15 @@ onMounted(() => {
         <button class="rounded bg-indigo-600 px-2.5 py-1 text-xs text-white" @click="createVersion">Save</button>
       </div>
       <div class="flex-1 space-y-1.5 overflow-y-auto pr-1">
+        <p v-if="versions.length === 0" class="rounded-lg border border-dashed border-slate-800 p-3 text-center text-[11px] text-slate-400">
+          No snapshots saved yet.
+        </p>
         <div v-for="v in versions" :key="v.id" class="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-xs">
           <div>
             <div class="font-medium text-slate-200">{{ v.label }}</div>
-            <div class="text-[10px] text-slate-400">#{{ v.id }}</div>
+            <div class="text-[10px] text-slate-400">#{{ v.id }} · {{ formatDate(v.created_at) }}</div>
           </div>
-          <button v-if="canWrite" class="rounded bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700" @click="restoreSnapshot(v.id)">
+          <button v-if="canWrite" :disabled="isSubmitting" class="rounded bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700 disabled:opacity-40" @click="restoreSnapshot(v.id)">
             Restore
           </button>
         </div>
@@ -259,7 +286,13 @@ onMounted(() => {
           Create
         </button>
       </div>
-      <input v-if="shareUrl" :value="shareUrl" readonly class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-indigo-300" />
+      <p v-if="role !== 'owner'" class="text-[11px] text-amber-300">Only the board owner can create share links.</p>
+      <div v-if="shareUrl" class="flex gap-1.5">
+        <input :value="shareUrl" readonly aria-label="Share link URL" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-indigo-300" />
+        <button type="button" class="rounded bg-slate-800 px-2.5 py-1.5 text-[11px] hover:bg-slate-700" @click="copyShareUrl">
+          Copy
+        </button>
+      </div>
     </div>
   </aside>
 </template>
