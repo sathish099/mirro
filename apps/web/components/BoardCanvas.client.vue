@@ -59,7 +59,15 @@ const visibleObjects = computed(() => {
   const maxY = (height - pan.y + margin) / zoom.value
 
   return objectList.value.filter((obj) => {
-    if (obj.type === 'connector') return true
+    if (obj.type === 'connector') {
+      const { x1, y1, x2, y2 } = connectorEndpoints(obj)
+      return (
+        Math.max(x1, x2) >= minX &&
+        Math.min(x1, x2) <= maxX &&
+        Math.max(y1, y2) >= minY &&
+        Math.min(y1, y2) <= maxY
+      )
+    }
     return obj.x + obj.w >= minX && obj.x <= maxX && obj.y + obj.h >= minY && obj.y <= maxY
   })
 })
@@ -311,7 +319,7 @@ onBeforeUnmount(() => {
         :style="{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }"
       >
         <!-- Connectors SVG Overlay -->
-        <svg class="pointer-events-none overflow-visible" width="1" height="1">
+        <svg class="pointer-events-none absolute top-0 left-0 overflow-visible" width="1" height="1">
           <template v-for="obj in visibleObjects" :key="`conn-${obj.id}`">
             <line
               v-if="obj.type === 'connector'"
