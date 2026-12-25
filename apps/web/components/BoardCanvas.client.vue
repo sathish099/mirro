@@ -236,6 +236,21 @@ function onWindowPointerUp() {
   dragState = null
 }
 
+function setZoom(next: number) {
+  const clamped = Math.min(3, Math.max(0.15, Number(next.toFixed(2))))
+  const cx = viewportSize.width / 2
+  const cy = viewportSize.height / 2
+  const worldX = (cx - pan.x) / zoom.value
+  const worldY = (cy - pan.y) / zoom.value
+  zoom.value = clamped
+  pan.x = cx - worldX * clamped
+  pan.y = cy - worldY * clamped
+}
+
+function resetZoom() {
+  setZoom(1)
+}
+
 function onWheel(e: WheelEvent) {
   e.preventDefault()
   const factor = e.deltaY < 0 ? 1.1 : 0.9
@@ -302,6 +317,7 @@ onMounted(() => {
   }
   window.addEventListener('pointermove', onWindowPointerMove)
   window.addEventListener('pointerup', onWindowPointerUp)
+  window.addEventListener('pointercancel', onWindowPointerUp)
   window.addEventListener('keydown', onKeyDown)
 })
 
@@ -314,6 +330,7 @@ onBeforeUnmount(() => {
   resizeObserver = null
   window.removeEventListener('pointermove', onWindowPointerMove)
   window.removeEventListener('pointerup', onWindowPointerUp)
+  window.removeEventListener('pointercancel', onWindowPointerUp)
   window.removeEventListener('keydown', onKeyDown)
   board.destroy()
 })
@@ -351,12 +368,22 @@ onBeforeUnmount(() => {
 
       <span class="mx-1 h-4 w-px bg-slate-700" aria-hidden="true" />
 
-      <span class="text-xs text-slate-400" aria-label="Zoom level">{{ Math.round(zoom * 100) }}%</span>
+      <div class="flex items-center gap-0.5">
+        <button type="button" aria-label="Zoom out" class="rounded bg-slate-800 px-1.5 py-0.5 text-xs hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="setZoom(zoom - 0.15)">-</button>
+        <button type="button" title="Reset zoom to 100%" aria-label="Reset zoom to 100%" class="min-w-[3rem] rounded px-1 py-0.5 text-center text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="resetZoom">{{ Math.round(zoom * 100) }}%</button>
+        <button type="button" aria-label="Zoom in" class="rounded bg-slate-800 px-1.5 py-0.5 text-xs hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="setZoom(zoom + 0.15)">+</button>
+      </div>
       <span
         role="status"
         aria-live="polite"
         class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-        :class="board.status.value === 'connected' ? 'bg-emerald-950 text-emerald-300' : 'bg-amber-950 text-amber-300'"
+        :class="
+          board.status.value === 'connected'
+            ? 'bg-emerald-950 text-emerald-300'
+            : board.status.value === 'offline'
+              ? 'bg-rose-950 text-rose-300'
+              : 'bg-amber-950 text-amber-300'
+        "
       >
         {{ board.status.value }}
       </span>
@@ -365,7 +392,13 @@ onBeforeUnmount(() => {
     <!-- Canvas Viewport -->
     <div
       ref="viewportRef"
-      class="h-full w-full cursor-crosshair"
+      class="h-full w-full touch-none"
+      :class="activeTool === 'select' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'"
+      :style="{
+        backgroundImage: 'radial-gradient(rgba(148,163,184,0.22) 1px, transparent 1px)',
+        backgroundSize: `${Math.max(12, 24 * zoom)}px ${Math.max(12, 24 * zoom)}px`,
+        backgroundPosition: `${pan.x}px ${pan.y}px`,
+      }"
       @pointerdown="onCanvasPointerDown"
       @wheel="onWheel"
     >

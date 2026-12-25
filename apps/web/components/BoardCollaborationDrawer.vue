@@ -165,7 +165,8 @@ async function generateShareLink() {
       errorMessage.value = data.error || 'Failed to create share link.'
       return
     }
-    shareUrl.value = `${window.location.origin}/?share=${data.shareToken}`
+    const origin = import.meta.client ? window.location.origin : ''
+    shareUrl.value = `${origin}/?share=${data.shareToken}`
     statusMessage.value = 'Share link ready'
   } catch {
     errorMessage.value = 'Network error creating share link.'
