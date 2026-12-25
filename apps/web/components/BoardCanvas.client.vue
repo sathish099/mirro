@@ -322,7 +322,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="relative h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 select-none">
     <!-- Top Toolbar -->
-    <div class="fixed top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/95 px-3 py-1.5 shadow-xl">
+    <div class="fixed top-3 left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900/95 px-3 py-1.5 shadow-xl">
       <button
         v-for="tool in (['select', 'sticky', 'rect', 'ellipse', 'text', 'connector', 'frame'] as const)"
         :key="tool"

@@ -9,6 +9,7 @@ const props = defineProps<{
 const config = useRuntimeConfig()
 const apiBase = config.public.apiBase
 const activeTab = ref<'comments' | 'versions' | 'share'>('comments')
+const isOpen = ref(true)
 
 const comments = ref<Array<{ id: string; body: string; author_username?: string; object_id?: string | null; created_at: string }>>([])
 const commentBody = ref('')
@@ -151,17 +152,40 @@ async function generateShareLink() {
 }
 
 onMounted(() => {
+  if (import.meta.client && window.innerWidth < 768) {
+    isOpen.value = false
+  }
   void loadComments()
   void loadVersions()
 })
 </script>
 
 <template>
-  <aside class="fixed top-16 right-3 z-30 flex max-h-[82vh] w-80 flex-col rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-slate-100 shadow-2xl">
-    <div class="mb-2 flex gap-1 rounded-lg bg-slate-950 p-1 text-xs">
-      <button class="flex-1 rounded py-1" :class="activeTab === 'comments' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'comments'">Comments</button>
-      <button class="flex-1 rounded py-1" :class="activeTab === 'versions' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'versions'">History</button>
-      <button class="flex-1 rounded py-1" :class="activeTab === 'share' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'share'">Share</button>
+  <button
+    v-if="!isOpen"
+    type="button"
+    aria-label="Open collaboration drawer"
+    class="fixed top-16 right-3 z-30 rounded-lg border border-slate-700 bg-slate-900/95 px-3 py-1.5 text-xs font-medium text-slate-100 shadow-lg hover:bg-slate-800"
+    @click="isOpen = true"
+  >
+    Panel
+  </button>
+
+  <aside v-else class="fixed top-16 right-3 z-30 flex max-h-[82vh] w-[min(20rem,calc(100vw-1.5rem))] flex-col rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-slate-100 shadow-2xl">
+    <div class="mb-2 flex items-center gap-1">
+      <div class="flex flex-1 gap-1 rounded-lg bg-slate-950 p-1 text-xs">
+        <button class="flex-1 rounded py-1" :class="activeTab === 'comments' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'comments'">Comments</button>
+        <button class="flex-1 rounded py-1" :class="activeTab === 'versions' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'versions'">History</button>
+        <button class="flex-1 rounded py-1" :class="activeTab === 'share' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'share'">Share</button>
+      </div>
+      <button
+        type="button"
+        aria-label="Collapse collaboration drawer"
+        class="rounded-lg bg-slate-800 px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
+        @click="isOpen = false"
+      >
+        &times;
+      </button>
     </div>
 
     <p v-if="errorMessage" role="alert" class="mb-2 rounded bg-rose-950/80 px-2 py-1 text-[11px] text-rose-300">
