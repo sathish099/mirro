@@ -78,11 +78,7 @@ async function submitAuth() {
 }
 
 function signOut() {
-  localStorage.removeItem('mirro_user')
-  user.value = null
-  workspaces.value = []
-  boards.value = []
-  notifications.value = []
+  clearSession()
   errorMsg.value = ''
 }
 
