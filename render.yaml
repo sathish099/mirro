@@ -3,8 +3,8 @@ services:
     name: mirro-server
     runtime: node
     plan: free
-    buildCommand: bun install --frozen-lockfile && bun run --cwd apps/server build && bun run --cwd apps/worker build
-    startCommand: bun run --cwd apps/server start & bun run --cwd apps/worker start
+    buildCommand: (command -v bun >/dev/null 2>&1 || (curl -fsSL https://bun.sh/install | bash)) && export PATH="$HOME/.bun/bin:$PATH" && bun install && bun run --cwd apps/server build && bun run --cwd apps/worker build
+    startCommand: export PATH="$HOME/.bun/bin:$PATH" && bun run --cwd apps/server start & bun run --cwd apps/worker start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
