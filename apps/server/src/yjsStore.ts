@@ -156,6 +156,9 @@ export async function restoreVersion(boardId: string, versionId: number, origin 
         dstMap = new Y.Map<any>();
         liveObjects.set(key, dstMap);
       }
+      for (const field of Array.from(dstMap.keys())) {
+        if (!srcMap.has(field)) dstMap.delete(field);
+      }
       srcMap.forEach((val, field) => {
         dstMap!.set(field, val);
       });

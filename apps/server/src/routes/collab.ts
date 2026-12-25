@@ -175,27 +175,44 @@ collabRouter.post('/boards/:boardId/share-links', requireAuth, requireRole('owne
   res.status(201).json({ shareToken, role });
 });
 
+const ROLE_RANK: Record<BoardRole, number> = {
+  viewer: 0,
+  commenter: 1,
+  editor: 2,
+  owner: 3,
+};
+
 collabRouter.post('/share-links/:shareToken/redeem', async (req, res) => {
   const userId = String(req.body?.userId || crypto.randomUUID());
   const linkRes = await pool.query(
-    `SELECT board_id, role FROM share_links WHERE token = $1`,
+    `SELECT board_id, role
+     FROM share_links
+     WHERE token = $1 AND (expires_at IS NULL OR expires_at > NOW())`,
     [req.params.shareToken]
   );
   if (linkRes.rows.length === 0) {
-    res.status(404).json({ error: 'Share link not found' });
+    res.status(404).json({ error: 'Share link not found or expired' });
     return;
   }
 
-  const { board_id: boardId, role } = linkRes.rows[0] as { board_id: string; role: BoardRole };
+  const { board_id: boardId, role: linkRole } = linkRes.rows[0] as { board_id: string; role: BoardRole };
+  const existingRes = await pool.query(
+    `SELECT role FROM board_members WHERE board_id = $1 AND user_id = $2`,
+    [boardId, userId]
+  );
+  const existingRole = existingRes.rows[0]?.role as BoardRole | undefined;
+  const effectiveRole =
+    existingRole && ROLE_RANK[existingRole] > ROLE_RANK[linkRole] ? existingRole : linkRole;
+
   await pool.query(
     `INSERT INTO board_members (board_id, user_id, role)
      VALUES ($1, $2, $3)
      ON CONFLICT (board_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
-    [boardId, userId, role]
+    [boardId, userId, effectiveRole]
   );
 
-  const token = signBoardToken({ userId, boardId, role });
-  res.json({ boardId, userId, role, token });
+  const token = signBoardToken({ userId, boardId, role: effectiveRole });
+  res.json({ boardId, userId, role: effectiveRole, token });
 });
 
 collabRouter.get('/boards/:boardId/comments', requireAuth, requireRole('owner', 'editor', 'commenter', 'viewer'), async (req, res) => {
