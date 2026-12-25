@@ -335,11 +335,14 @@ onBeforeUnmount(() => {
           </div>
         </template>
 
-        <!-- Remote Awareness Cursors -->
+      </div>
+
+      <!-- Remote Awareness Cursors (screen-space, outside transformed canvas) -->
+      <div class="pointer-events-none absolute inset-0 z-30 overflow-hidden">
         <div
           v-for="cursor in board.cursors.value"
           :key="cursor.clientId"
-          class="pointer-events-none fixed z-30 transition-transform duration-75"
+          class="absolute top-0 left-0 transition-transform duration-75"
           :style="{
             transform: `translate(${cursor.x * zoom + pan.x}px, ${cursor.y * zoom + pan.y}px)`,
           }"
