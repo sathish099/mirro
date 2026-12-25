@@ -11,10 +11,35 @@ const password = ref('')
 const errorMsg = ref('')
 
 const user = ref<{ id: string; email: string; username: string } | null>(null)
+const sessionToken = ref<string>(
+  import.meta.client ? localStorage.getItem('mirro_session_token') || '' : ''
+)
 const workspaces = ref<Array<{ id: string; name: string }>>([])
 const boards = ref<Array<{ id: string; title: string; workspace_id: string; role?: string }>>([])
 const notifications = ref<Array<{ id: string; board_id: string; body?: string; read_at?: string | null }>>([])
 const newBoardTitle = ref('')
+
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token =
+    sessionToken.value ||
+    (import.meta.client ? localStorage.getItem('mirro_session_token') || '' : '')
+  return {
+    ...extra,
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  }
+}
+
+function clearSession() {
+  sessionToken.value = ''
+  user.value = null
+  workspaces.value = []
+  boards.value = []
+  notifications.value = []
+  if (import.meta.client) {
+    localStorage.removeItem('mirro_session_token')
+    localStorage.removeItem('mirro_user')
+  }
+}
 
 async function submitAuth() {
   errorMsg.value = ''
@@ -37,6 +62,10 @@ async function submitAuth() {
 
     user.value = data.user
     localStorage.setItem('mirro_user', JSON.stringify(data.user))
+    if (data.sessionToken) {
+      sessionToken.value = data.sessionToken
+      localStorage.setItem('mirro_session_token', data.sessionToken)
+    }
     await loadWorkspaceData()
   } catch {
     errorMsg.value = 'Network error. Please try again.'
@@ -47,9 +76,14 @@ async function loadWorkspaceData() {
   if (!user.value) return
   try {
     const [wsRes, notifRes] = await Promise.all([
-      fetch(`${apiBase}/api/workspaces?userId=${encodeURIComponent(user.value.id)}`),
-      fetch(`${apiBase}/api/notifications?userId=${encodeURIComponent(user.value.id)}`),
+      fetch(`${apiBase}/api/workspaces`, { headers: authHeaders() }),
+      fetch(`${apiBase}/api/notifications`, { headers: authHeaders() }),
     ])
+    if (wsRes.status === 401 || notifRes.status === 401) {
+      clearSession()
+      errorMsg.value = 'Session expired. Please sign in again.'
+      return
+    }
     if (wsRes.ok) {
       const wsData = await wsRes.json()
       workspaces.value = wsData.workspaces || []
@@ -72,9 +106,14 @@ async function createBoard() {
   try {
     const res = await fetch(`${apiBase}/api/workspaces/${workspaces.value[0].id}/boards`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: newBoardTitle.value.trim(), ownerId: user.value.id }),
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ title: newBoardTitle.value.trim() }),
     })
+    if (res.status === 401) {
+      clearSession()
+      errorMsg.value = 'Session expired. Please sign in again.'
+      return
+    }
     const created = await res.json().catch(() => ({}))
     if (!res.ok) {
       errorMsg.value = created.error || 'Failed to create board.'
@@ -96,9 +135,14 @@ async function openBoard(boardId: string, role = 'editor') {
   try {
     const res = await fetch(`${apiBase}/api/boards/${boardId}/token`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: user.value.id, role }),
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ role }),
     })
+    if (res.status === 401) {
+      clearSession()
+      errorMsg.value = 'Session expired. Please sign in again.'
+      return
+    }
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
       errorMsg.value = data.error || 'Failed to open board.'
@@ -115,7 +159,15 @@ async function openBoard(boardId: string, role = 'editor') {
 
 async function markRead(id: string) {
   try {
-    const res = await fetch(`${apiBase}/api/notifications/${id}/read`, { method: 'POST' })
+    const res = await fetch(`${apiBase}/api/notifications/${id}/read`, {
+      method: 'POST',
+      headers: authHeaders(),
+    })
+    if (res.status === 401) {
+      clearSession()
+      errorMsg.value = 'Session expired. Please sign in again.'
+      return
+    }
     if (!res.ok) {
       errorMsg.value = 'Failed to mark notification as read.'
       return
@@ -128,12 +180,16 @@ async function markRead(id: string) {
 
 onMounted(async () => {
   const saved = localStorage.getItem('mirro_user')
-  if (saved) {
+  const savedToken = localStorage.getItem('mirro_session_token') || ''
+  if (saved && savedToken) {
     try {
       user.value = JSON.parse(saved)
+      sessionToken.value = savedToken
     } catch {
-      localStorage.removeItem('mirro_user')
+      clearSession()
     }
+  } else if (saved && !savedToken) {
+    clearSession()
   }
 
   const shareToken = route.query.share ? String(route.query.share) : ''
