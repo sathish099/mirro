@@ -27,48 +27,6 @@ function verifyPassword(password: string, storedHash: string): boolean {
   return candidate.length === stored.length && crypto.timingSafeEqual(candidate, stored);
 }
 
-async function ensureCollabTables(): Promise<void> {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id UUID PRIMARY KEY,
-      email TEXT UNIQUE NOT NULL,
-      username TEXT UNIQUE NOT NULL,
-      password_hash TEXT NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS workspaces (
-      id UUID PRIMARY KEY,
-      name TEXT NOT NULL,
-      owner_id UUID REFERENCES users(id) ON DELETE CASCADE,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-
-    ALTER TABLE boards ADD COLUMN IF NOT EXISTS workspace_id UUID REFERENCES workspaces(id) ON DELETE SET NULL;
-
-    CREATE TABLE IF NOT EXISTS share_links (
-      token TEXT PRIMARY KEY,
-      board_id UUID REFERENCES boards(id) ON DELETE CASCADE,
-      role TEXT NOT NULL CHECK (role IN ('editor', 'commenter', 'viewer')),
-      expires_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    );
-  `);
-}
-
-let tablesReady = false;
-collabRouter.use(async (_req, _res, next) => {
-  try {
-    if (!tablesReady) {
-      await ensureCollabTables();
-      tablesReady = true;
-    }
-    next();
-  } catch (err) {
-    next(err);
-  }
-});
-
 collabRouter.post('/auth/register', async (req, res) => {
   const { email, username, password } = req.body ?? {};
   if (!email || !username || !password || String(password).length < 6) {

@@ -29,8 +29,21 @@ const LLM_API_KEY = process.env.LLM_API_KEY || '';
 const LLM_MODEL = process.env.LLM_MODEL || 'gemini-2.5-flash';
 const AI_UPDATE_CHANNEL = 'mirro:board-updates';
 
-const connection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
-const publisher = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
+function createRedisClient(url = REDIS_URL): IORedis {
+  const isTls = url.startsWith('rediss://');
+  const client = new IORedis(url, {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: false,
+    ...(isTls ? { tls: {} } : {}),
+  });
+  client.on('error', (err) => {
+    console.error('[worker-redis] error:', err.message);
+  });
+  return client;
+}
+
+const connection = createRedisClient();
+const publisher = createRedisClient();
 const pool = new Pool({ connectionString: DATABASE_URL });
 
 async function setJobProgress(jobId: string, status: string, progress: number): Promise<void> {

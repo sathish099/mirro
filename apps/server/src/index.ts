@@ -13,8 +13,8 @@ import {
   applyAwarenessUpdate,
   removeAwarenessStates,
 } from 'y-protocols/awareness';
-import { initDb } from './db';
-import { getOrLoadDoc } from './yjsStore';
+import { initDb, pool } from './db';
+import { getOrLoadDoc, evictDoc } from './yjsStore';
 import { createRedisClient } from './redisConfig';
 import { evalRouter } from './routes/eval';
 import { collabRouter } from './routes/collab';
@@ -42,6 +42,8 @@ interface BoardRoom {
 }
 
 const rooms = new Map<string, BoardRoom>();
+const evictionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const ROOM_EVICT_GRACE_MS = 60_000;
 
 function canWriteBoard(role: BoardRole): boolean {
   return role === 'owner' || role === 'editor';
@@ -68,6 +70,12 @@ function broadcastBinary(room: BoardRoom, data: Uint8Array, exclude?: WebSocket)
 }
 
 async function getOrCreateRoom(boardId: string): Promise<BoardRoom> {
+  const pendingEvict = evictionTimers.get(boardId);
+  if (pendingEvict) {
+    clearTimeout(pendingEvict);
+    evictionTimers.delete(boardId);
+  }
+
   const existing = rooms.get(boardId);
   if (existing) return existing;
 
@@ -153,6 +161,15 @@ async function main() {
   app.use('/api', evalRouter);
   app.use('/api', collabRouter);
   app.use('/api', aiRouter);
+
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err?.code === '22P02') {
+      res.status(400).json({ error: 'Invalid identifier format' });
+      return;
+    }
+    console.error('[server] unhandled error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  });
 
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
@@ -251,10 +268,12 @@ async function main() {
 
       if (msgType === MSG_AWARENESS) {
         const update = decoding.readVarUint8Array(decoder);
-        applyAwarenessUpdate(room.awareness, update, 'ws-awareness');
         const beforeIds = new Set(room.awareness.getStates().keys());
-        for (const id of beforeIds) {
-          client.clientIds.add(id);
+        applyAwarenessUpdate(room.awareness, update, 'ws-awareness');
+        for (const id of room.awareness.getStates().keys()) {
+          if (!beforeIds.has(id)) {
+            client.clientIds.add(id);
+          }
         }
         const outEncoder = encoding.createEncoder();
         encoding.writeVarUint(outEncoder, MSG_AWARENESS);
@@ -275,6 +294,13 @@ async function main() {
         room.doc.off('update', room.docObserver);
         room.awareness.destroy();
         rooms.delete(boardId);
+        const timer = setTimeout(() => {
+          evictionTimers.delete(boardId);
+          if (!rooms.has(boardId)) {
+            void evictDoc(boardId);
+          }
+        }, ROOM_EVICT_GRACE_MS);
+        evictionTimers.set(boardId, timer);
       }
     });
   }
@@ -282,6 +308,23 @@ async function main() {
   server.listen(PORT, () => {
     console.log(`Mirro server + /yjs WS listening on http://localhost:${PORT}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`[server] received ${signal}, shutting down...`);
+    for (const timer of evictionTimers.values()) {
+      clearTimeout(timer);
+    }
+    evictionTimers.clear();
+    wss.close();
+    server.close(() => {
+      void aiSubscriber.quit().catch(() => {});
+      void pool.end().catch(() => {}).finally(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 main().catch((err) => {
