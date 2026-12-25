@@ -22,6 +22,10 @@ const board = useBoardYjs({
 })
 
 const viewportRef = ref<HTMLElement | null>(null)
+const viewportSize = reactive({ width: 1280, height: 800 })
+let resizeObserver: ResizeObserver | null = null
+let moveRafId: number | null = null
+let pendingPointer: { clientX: number; clientY: number } | null = null
 const pan = reactive({ x: 0, y: 0 })
 const zoom = ref(1)
 const activeTool = ref<'select' | BoardObjectType>('select')
@@ -50,8 +54,8 @@ const objectList = computed(() => Object.values(board.objects.value))
 
 // Viewport culling so 2,000+ objects stay smooth during pan/zoom
 const visibleObjects = computed(() => {
-  const width = viewportRef.value?.clientWidth ?? 1280
-  const height = viewportRef.value?.clientHeight ?? 800
+  const width = viewportSize.width
+  const height = viewportSize.height
   const margin = 240
   const minX = (-pan.x - margin) / zoom.value
   const minY = (-pan.y - margin) / zoom.value
@@ -192,28 +196,43 @@ function onResizePointerDown(e: PointerEvent, obj: BoardObject) {
   }
 }
 
+function flushDragMove() {
+  moveRafId = null
+  if (!dragState || !pendingPointer) return
+  const { clientX, clientY } = pendingPointer
+  pendingPointer = null
+  if (dragState.mode === 'pan') {
+    pan.x = dragState.origX + (clientX - dragState.startX)
+    pan.y = dragState.origY + (clientY - dragState.startY)
+  } else if (dragState.mode === 'move') {
+    board.updateObject(dragState.id, {
+      x: Math.round(dragState.origX + (clientX - dragState.startX) / zoom.value),
+      y: Math.round(dragState.origY + (clientY - dragState.startY) / zoom.value),
+    })
+  } else if (dragState.mode === 'resize') {
+    board.updateObject(dragState.id, {
+      w: Math.max(48, Math.round(dragState.origW + (clientX - dragState.startX) / zoom.value)),
+      h: Math.max(36, Math.round(dragState.origH + (clientY - dragState.startY) / zoom.value)),
+    })
+  }
+}
+
 function onWindowPointerMove(e: PointerEvent) {
   const world = screenToWorld(e.clientX, e.clientY)
   board.setCursor(world.x, world.y)
 
   if (!dragState) return
-  if (dragState.mode === 'pan') {
-    pan.x = dragState.origX + (e.clientX - dragState.startX)
-    pan.y = dragState.origY + (e.clientY - dragState.startY)
-  } else if (dragState.mode === 'move') {
-    board.updateObject(dragState.id, {
-      x: Math.round(dragState.origX + (e.clientX - dragState.startX) / zoom.value),
-      y: Math.round(dragState.origY + (e.clientY - dragState.startY) / zoom.value),
-    })
-  } else if (dragState.mode === 'resize') {
-    board.updateObject(dragState.id, {
-      w: Math.max(48, Math.round(dragState.origW + (e.clientX - dragState.startX) / zoom.value)),
-      h: Math.max(36, Math.round(dragState.origH + (e.clientY - dragState.startY) / zoom.value)),
-    })
+  pendingPointer = { clientX: e.clientX, clientY: e.clientY }
+  if (moveRafId === null) {
+    moveRafId = requestAnimationFrame(flushDragMove)
   }
 }
 
 function onWindowPointerUp() {
+  if (moveRafId !== null) {
+    cancelAnimationFrame(moveRafId)
+    flushDragMove()
+  }
   dragState = null
 }
 
@@ -255,12 +274,29 @@ function connectorEndpoints(obj: BoardObject) {
 }
 
 onMounted(() => {
+  if (viewportRef.value) {
+    viewportSize.width = viewportRef.value.clientWidth || 1280
+    viewportSize.height = viewportRef.value.clientHeight || 800
+    resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      viewportSize.width = entry.contentRect.width || 1280
+      viewportSize.height = entry.contentRect.height || 800
+    })
+    resizeObserver.observe(viewportRef.value)
+  }
   window.addEventListener('pointermove', onWindowPointerMove)
   window.addEventListener('pointerup', onWindowPointerUp)
   window.addEventListener('keydown', onKeyDown)
 })
 
 onBeforeUnmount(() => {
+  if (moveRafId !== null) {
+    cancelAnimationFrame(moveRafId)
+    moveRafId = null
+  }
+  resizeObserver?.disconnect()
+  resizeObserver = null
   window.removeEventListener('pointermove', onWindowPointerMove)
   window.removeEventListener('pointerup', onWindowPointerUp)
   window.removeEventListener('keydown', onKeyDown)
