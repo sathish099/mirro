@@ -1,0 +1,21 @@
+{
+  "name": "@mirro/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "build": "tsc",
+    "start": "bun dist/index.js"
+  },
+  "dependencies": {
+    "bullmq": "^5.28.0",
+    "ioredis": "^5.4.2",
+    "pg": "^8.13.1",
+    "yjs": "^13.6.20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.7.2"
+  }
+}
