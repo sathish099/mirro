@@ -1,5 +1,5 @@
 [build]
-  command = "bun --filter @mirro/web run build"
+  command = "bun run --cwd apps/web build"
   publish = "apps/web/.output/public"
 
 [[redirects]]
