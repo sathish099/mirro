@@ -322,24 +322,26 @@ onBeforeUnmount(() => {
 <template>
   <div class="relative h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 select-none">
     <!-- Top Toolbar -->
-    <div class="fixed top-3 left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900/95 px-3 py-1.5 shadow-xl">
+    <div role="toolbar" aria-label="Board tools" class="fixed top-3 left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900/95 px-3 py-1.5 shadow-xl">
       <button
         v-for="tool in (['select', 'sticky', 'rect', 'ellipse', 'text', 'connector', 'frame'] as const)"
         :key="tool"
+        type="button"
+        :aria-pressed="activeTool === tool"
         :disabled="!canEdit && tool !== 'select'"
-        class="rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition disabled:opacity-40"
+        class="rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40"
         :class="activeTool === tool ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
         @click="activeTool = tool; connectorSourceId = null"
       >
         {{ tool }}
       </button>
 
-      <span class="mx-1 h-4 w-px bg-slate-700" />
+      <span class="mx-1 h-4 w-px bg-slate-700" aria-hidden="true" />
 
-      <button class="rounded-lg bg-slate-800 px-2 py-1 text-xs disabled:opacity-40" :disabled="!canEdit || !board.canUndo.value" @click="board.undo()">
+      <button type="button" title="Undo (Ctrl+Z)" class="rounded-lg bg-slate-800 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40" :disabled="!canEdit || !board.canUndo.value" @click="board.undo()">
         Undo
       </button>
-      <button class="rounded-lg bg-slate-800 px-2 py-1 text-xs disabled:opacity-40" :disabled="!canEdit || !board.canRedo.value" @click="board.redo()">
+      <button type="button" title="Redo (Ctrl+Shift+Z)" class="rounded-lg bg-slate-800 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40" :disabled="!canEdit || !board.canRedo.value" @click="board.redo()">
         Redo
       </button>
 
@@ -347,10 +349,12 @@ onBeforeUnmount(() => {
         {{ props.role === 'commenter' ? 'Comment only' : 'View only' }}
       </span>
 
-      <span class="mx-1 h-4 w-px bg-slate-700" />
+      <span class="mx-1 h-4 w-px bg-slate-700" aria-hidden="true" />
 
-      <span class="text-xs text-slate-400">{{ Math.round(zoom * 100) }}%</span>
+      <span class="text-xs text-slate-400" aria-label="Zoom level">{{ Math.round(zoom * 100) }}%</span>
       <span
+        role="status"
+        aria-live="polite"
         class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
         :class="board.status.value === 'connected' ? 'bg-emerald-950 text-emerald-300' : 'bg-amber-950 text-amber-300'"
       >
@@ -405,6 +409,7 @@ onBeforeUnmount(() => {
             <textarea
               :value="obj.text"
               :readonly="!canEdit"
+              :aria-label="`${obj.type} text`"
               class="h-full w-full resize-none bg-transparent p-2 text-sm outline-none"
               :class="[
                 obj.type === 'frame' ? 'text-xs font-semibold text-sky-200' : '',
@@ -416,6 +421,8 @@ onBeforeUnmount(() => {
             />
             <div
               v-if="canEdit && selectedId === obj.id"
+              role="presentation"
+              aria-label="Resize object"
               class="absolute right-0 bottom-0 h-3.5 w-3.5 cursor-nwse-resize rounded-tl bg-indigo-500"
               @pointerdown="(e) => onResizePointerDown(e, obj)"
             />

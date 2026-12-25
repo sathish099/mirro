@@ -173,10 +173,10 @@ onMounted(() => {
 
   <aside v-else class="fixed top-16 right-3 z-30 flex max-h-[82vh] w-[min(20rem,calc(100vw-1.5rem))] flex-col rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-slate-100 shadow-2xl">
     <div class="mb-2 flex items-center gap-1">
-      <div class="flex flex-1 gap-1 rounded-lg bg-slate-950 p-1 text-xs">
-        <button class="flex-1 rounded py-1" :class="activeTab === 'comments' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'comments'">Comments</button>
-        <button class="flex-1 rounded py-1" :class="activeTab === 'versions' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'versions'">History</button>
-        <button class="flex-1 rounded py-1" :class="activeTab === 'share' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'share'">Share</button>
+      <div role="tablist" aria-label="Collaboration panel tabs" class="flex flex-1 gap-1 rounded-lg bg-slate-950 p-1 text-xs">
+        <button type="button" role="tab" :aria-selected="activeTab === 'comments'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'comments' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'comments'">Comments</button>
+        <button type="button" role="tab" :aria-selected="activeTab === 'versions'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'versions' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'versions'">History</button>
+        <button type="button" role="tab" :aria-selected="activeTab === 'share'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'share' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'share'">Share</button>
       </div>
       <button
         type="button"
@@ -200,8 +200,9 @@ onMounted(() => {
         <textarea
           v-model="commentBody"
           rows="2"
+          aria-label="Comment text"
           placeholder="Add comment or @mention..."
-          class="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs outline-none focus:border-indigo-500"
+          class="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs outline-none focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500"
         />
         <div class="flex items-center justify-between text-[11px] text-slate-400">
           <label class="flex items-center gap-1">
@@ -227,8 +228,9 @@ onMounted(() => {
       <div v-if="canWrite" class="flex gap-1.5">
         <input
           v-model="versionLabel"
+          aria-label="Milestone label"
           placeholder="Milestone label..."
-          class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs outline-none"
+          class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         />
         <button class="rounded bg-indigo-600 px-2.5 py-1 text-xs text-white" @click="createVersion">Save</button>
       </div>
@@ -248,7 +250,7 @@ onMounted(() => {
     <div v-else class="space-y-2 text-xs">
       <p class="text-slate-400">Create a role-scoped invite link for this board.</p>
       <div class="flex gap-1.5">
-        <select v-model="shareRole" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5">
+        <select v-model="shareRole" aria-label="Share link role" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
           <option value="viewer">Viewer</option>
           <option value="commenter">Commenter</option>
           <option value="editor">Editor</option>

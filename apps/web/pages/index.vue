@@ -168,15 +168,15 @@ onMounted(async () => {
       <h1 class="text-xl font-semibold">Mirro Workspaces</h1>
       <p class="mt-1 text-xs text-slate-400">Sign in or register to manage boards, @mentions, and snapshots.</p>
       <div class="mt-4 flex gap-2 text-xs">
-        <button class="flex-1 rounded-lg py-1.5" :class="mode === 'login' ? 'bg-indigo-600' : 'bg-slate-800'" @click="mode = 'login'">Login</button>
-        <button class="flex-1 rounded-lg py-1.5" :class="mode === 'register' ? 'bg-indigo-600' : 'bg-slate-800'" @click="mode = 'register'">Register</button>
+        <button type="button" :aria-pressed="mode === 'login'" class="flex-1 rounded-lg py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="mode === 'login' ? 'bg-indigo-600' : 'bg-slate-800'" @click="mode = 'login'">Login</button>
+        <button type="button" :aria-pressed="mode === 'register'" class="flex-1 rounded-lg py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="mode === 'register' ? 'bg-indigo-600' : 'bg-slate-800'" @click="mode = 'register'">Register</button>
       </div>
       <form class="mt-4 space-y-3" @submit.prevent="submitAuth">
-        <input v-model="email" type="email" required placeholder="Email" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
-        <input v-if="mode === 'register'" v-model="username" required placeholder="Username (for @mentions)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
-        <input v-model="password" type="password" required placeholder="Password" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
-        <p v-if="errorMsg" class="text-xs text-rose-400">{{ errorMsg }}</p>
-        <button type="submit" class="w-full rounded-lg bg-indigo-600 py-2 text-sm font-medium">Continue</button>
+        <input v-model="email" type="email" required aria-label="Email" placeholder="Email" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+        <input v-if="mode === 'register'" v-model="username" required aria-label="Username" placeholder="Username (for @mentions)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+        <input v-model="password" type="password" required aria-label="Password" placeholder="Password" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+        <p v-if="errorMsg" role="alert" class="text-xs text-rose-400">{{ errorMsg }}</p>
+        <button type="submit" class="w-full rounded-lg bg-indigo-600 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">Continue</button>
       </form>
     </div>
 
@@ -187,8 +187,8 @@ onMounted(async () => {
           <p class="text-xs text-slate-400">Signed in as @{{ user.username }}</p>
         </div>
         <div class="flex gap-2">
-          <input v-model="newBoardTitle" placeholder="New board title..." class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm" />
-          <button class="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium" @click="createBoard">Create Board</button>
+          <input v-model="newBoardTitle" aria-label="New board title" placeholder="New board title..." class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+          <button type="button" class="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="createBoard">Create Board</button>
         </div>
       </header>
 
