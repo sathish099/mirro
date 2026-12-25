@@ -3,16 +3,14 @@ services:
     name: mirro-server
     runtime: node
     plan: free
-    buildCommand: bun install && bun --filter @mirro/server run build
-    startCommand: bun --filter @mirro/server run start
+    buildCommand: bun install --frozen-lockfile && bun run --cwd apps/server build && bun run --cwd apps/worker build
+    startCommand: bun run --cwd apps/server start & bun run --cwd apps/worker start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 4000
       - key: ENABLE_EVAL_HOOKS
-        value: "false"
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: REDIS_URL
@@ -23,3 +21,5 @@ services:
         generateValue: true
       - key: LLM_API_KEY
         sync: false
+      - key: LLM_MODEL
+        value: gemini-2.5-flash
