@@ -13,8 +13,8 @@ import {
   applyAwarenessUpdate,
   removeAwarenessStates,
 } from 'y-protocols/awareness';
-import { initDb } from './db';
-import { getOrLoadDoc } from './yjsStore';
+import { initDb, pool } from './db';
+import { getOrLoadDoc, evictDoc } from './yjsStore';
 import { createRedisClient } from './redisConfig';
 import { evalRouter } from './routes/eval';
 import { collabRouter } from './routes/collab';
@@ -42,6 +42,8 @@ interface BoardRoom {
 }
 
 const rooms = new Map<string, BoardRoom>();
+const evictionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const ROOM_EVICT_GRACE_MS = 60_000;
 
 function canWriteBoard(role: BoardRole): boolean {
   return role === 'owner' || role === 'editor';
@@ -68,6 +70,12 @@ function broadcastBinary(room: BoardRoom, data: Uint8Array, exclude?: WebSocket)
 }
 
 async function getOrCreateRoom(boardId: string): Promise<BoardRoom> {
+  const pendingEvict = evictionTimers.get(boardId);
+  if (pendingEvict) {
+    clearTimeout(pendingEvict);
+    evictionTimers.delete(boardId);
+  }
+
   const existing = rooms.get(boardId);
   if (existing) return existing;
 
@@ -154,8 +162,17 @@ async function main() {
   app.use('/api', collabRouter);
   app.use('/api', aiRouter);
 
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err?.code === '22P02') {
+      res.status(400).json({ error: 'Invalid identifier format' });
+      return;
+    }
+    console.error('[server] unhandled error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  });
+
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
     const rawUrl = req.url || '/';
@@ -221,45 +238,52 @@ async function main() {
     }
 
     ws.on('message', (raw: RawData) => {
-      const payload = toUint8Array(raw);
-      if (payload.byteLength === 0) return;
+      try {
+        const payload = toUint8Array(raw);
+        if (payload.byteLength === 0) return;
 
-      const decoder = decoding.createDecoder(payload);
-      const msgType = decoding.readVarUint(decoder);
+        const decoder = decoding.createDecoder(payload);
+        const msgType = decoding.readVarUint(decoder);
 
-      if (msgType === MSG_SYNC) {
-        const syncType = decoding.peekVarUint(decoder);
-        // Reject incoming Update (2) for viewer/commenter
-        if (syncType === syncProtocol.messageYjsUpdate && !canWriteBoard(client.role)) {
-          ws.close(4003, 'Forbidden: read-only role');
+        if (msgType === MSG_SYNC) {
+          const syncType = decoding.peekVarUint(decoder);
+          // Reject incoming Update (2) for viewer/commenter
+          if (syncType === syncProtocol.messageYjsUpdate && !canWriteBoard(client.role)) {
+            ws.close(4003, 'Forbidden: read-only role');
+            return;
+          }
+          // Allow initial SyncStep2 handshake for read-only roles without applying client-authored mutations
+          if (syncType === syncProtocol.messageYjsSyncStep2 && !canWriteBoard(client.role)) {
+            return;
+          }
+
+          const replyEncoder = encoding.createEncoder();
+          encoding.writeVarUint(replyEncoder, MSG_SYNC);
+          syncProtocol.readSyncMessage(decoder, replyEncoder, room.doc, 'ws-sync');
+
+          if (encoding.length(replyEncoder) > 1) {
+            sendBinary(ws, encoding.toUint8Array(replyEncoder));
+          }
           return;
         }
-        // Allow initial SyncStep2 handshake for read-only roles without applying client-authored mutations
-        if (syncType === syncProtocol.messageYjsSyncStep2 && !canWriteBoard(client.role)) {
-          return;
-        }
 
-        const replyEncoder = encoding.createEncoder();
-        encoding.writeVarUint(replyEncoder, MSG_SYNC);
-        syncProtocol.readSyncMessage(decoder, replyEncoder, room.doc, 'ws-sync');
-
-        if (encoding.length(replyEncoder) > 1) {
-          sendBinary(ws, encoding.toUint8Array(replyEncoder));
+        if (msgType === MSG_AWARENESS) {
+          const update = decoding.readVarUint8Array(decoder);
+          const beforeIds = new Set(room.awareness.getStates().keys());
+          applyAwarenessUpdate(room.awareness, update, 'ws-awareness');
+          for (const id of room.awareness.getStates().keys()) {
+            if (!beforeIds.has(id)) {
+              client.clientIds.add(id);
+            }
+          }
+          const outEncoder = encoding.createEncoder();
+          encoding.writeVarUint(outEncoder, MSG_AWARENESS);
+          encoding.writeVarUint8Array(outEncoder, update);
+          broadcastBinary(room, encoding.toUint8Array(outEncoder), ws);
         }
-        return;
-      }
-
-      if (msgType === MSG_AWARENESS) {
-        const update = decoding.readVarUint8Array(decoder);
-        applyAwarenessUpdate(room.awareness, update, 'ws-awareness');
-        const beforeIds = new Set(room.awareness.getStates().keys());
-        for (const id of beforeIds) {
-          client.clientIds.add(id);
-        }
-        const outEncoder = encoding.createEncoder();
-        encoding.writeVarUint(outEncoder, MSG_AWARENESS);
-        encoding.writeVarUint8Array(outEncoder, update);
-        broadcastBinary(room, encoding.toUint8Array(outEncoder), ws);
+      } catch (err) {
+        console.error(`[ws] malformed frame board=${boardId} user=${client.userId}:`, err);
+        ws.close(4000, 'Malformed frame');
       }
     });
 
@@ -275,6 +299,13 @@ async function main() {
         room.doc.off('update', room.docObserver);
         room.awareness.destroy();
         rooms.delete(boardId);
+        const timer = setTimeout(() => {
+          evictionTimers.delete(boardId);
+          if (!rooms.has(boardId)) {
+            void evictDoc(boardId);
+          }
+        }, ROOM_EVICT_GRACE_MS);
+        evictionTimers.set(boardId, timer);
       }
     });
   }
@@ -282,6 +313,23 @@ async function main() {
   server.listen(PORT, () => {
     console.log(`Mirro server + /yjs WS listening on http://localhost:${PORT}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`[server] received ${signal}, shutting down...`);
+    for (const timer of evictionTimers.values()) {
+      clearTimeout(timer);
+    }
+    evictionTimers.clear();
+    wss.close();
+    server.close(() => {
+      void aiSubscriber.quit().catch(() => {});
+      void pool.end().catch(() => {}).finally(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 main().catch((err) => {

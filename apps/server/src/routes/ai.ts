@@ -1,14 +1,16 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import { Queue } from 'bullmq';
-import IORedis from 'ioredis';
 import { pool } from '../db';
+import { createRedisClient } from '../redisConfig';
 import { requireAuth, requireRole } from '../middleware/auth';
 
 export const aiRouter = Router();
 
-const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
-const connection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
+const connection = createRedisClient();
+connection.on('error', (err) => {
+  console.error('[redis-queue] error:', err.message);
+});
 const aiQueue = new Queue('mirro-ai', { connection });
 
 aiRouter.post('/boards/:boardId/ai-jobs', requireAuth, requireRole('owner', 'editor'), async (req, res) => {
@@ -25,7 +27,17 @@ aiRouter.post('/boards/:boardId/ai-jobs', requireAuth, requireRole('owner', 'edi
     [jobId, req.params.boardId, type]
   );
 
-  await aiQueue.add(type, { jobId, boardId: req.params.boardId, type, prompt }, { jobId });
+  await aiQueue.add(
+    type,
+    { jobId, boardId: req.params.boardId, type, prompt },
+    {
+      jobId,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 1000 },
+      removeOnComplete: 100,
+      removeOnFail: 200,
+    }
+  );
   res.status(202).json({ jobId, status: 'queued', progress: 0 });
 });
 

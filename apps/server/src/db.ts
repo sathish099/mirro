@@ -69,7 +69,35 @@ export async function initDb(): Promise<void> {
       created_at TIMESTAMPTZ DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS users (
+      id UUID PRIMARY KEY,
+      email TEXT UNIQUE NOT NULL,
+      username TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS workspaces (
+      id UUID PRIMARY KEY,
+      name TEXT NOT NULL,
+      owner_id UUID REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    ALTER TABLE boards ADD COLUMN IF NOT EXISTS workspace_id UUID REFERENCES workspaces(id) ON DELETE SET NULL;
+
+    CREATE TABLE IF NOT EXISTS share_links (
+      token TEXT PRIMARY KEY,
+      board_id UUID REFERENCES boards(id) ON DELETE CASCADE,
+      role TEXT NOT NULL CHECK (role IN ('editor', 'commenter', 'viewer')),
+      expires_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
     CREATE INDEX IF NOT EXISTS idx_board_updates_board_id ON board_updates(board_id, id);
     CREATE INDEX IF NOT EXISTS idx_board_snapshots_board_id ON board_snapshots(board_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_board_versions_board_id ON board_versions(board_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_comments_board_created ON comments(board_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications(user_id, created_at DESC);
   `);
 }
