@@ -165,13 +165,21 @@ function onCanvasPointerDown(e: PointerEvent) {
   activeTool.value = 'select'
 }
 
-function startEditing(id: string, e: MouseEvent) {
-  if (!canEdit.value) return
+function focusObjectTextarea(id: string) {
   editingId.value = id
-  const target = e.currentTarget as HTMLElement | null
   nextTick(() => {
-    target?.querySelector('textarea')?.focus()
+    const el = viewportRef.value?.querySelector(`[data-object-id="${id}"] textarea`) as HTMLTextAreaElement | null
+    el?.focus()
+    if (el) {
+      const len = el.value.length
+      el.setSelectionRange(len, len)
+    }
   })
+}
+
+function startEditing(id: string) {
+  if (!canEdit.value) return
+  focusObjectTextarea(id)
 }
 
 function onObjectPointerDown(e: PointerEvent, obj: BoardObject) {
@@ -206,6 +214,9 @@ function onObjectPointerDown(e: PointerEvent, obj: BoardObject) {
     return
   }
 
+  if (editingId.value === obj.id) return
+
+  e.preventDefault()
   selectedId.value = obj.id
   if (editingId.value && editingId.value !== obj.id) {
     editingId.value = null
@@ -352,6 +363,19 @@ function onKeyDown(e: KeyboardEvent) {
       board.deleteObject(selectedId.value)
       selectedId.value = null
     }
+  } else if (e.key === 'Enter' && selectedId.value && !isEditableTarget(document.activeElement)) {
+    e.preventDefault()
+    focusObjectTextarea(selectedId.value)
+  } else if (
+    selectedId.value &&
+    !isEditableTarget(document.activeElement) &&
+    e.key.length === 1 &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey
+  ) {
+    // Miro-style: typing while an object is selected immediately enters edit mode
+    focusObjectTextarea(selectedId.value)
   }
 }
 
@@ -714,11 +738,24 @@ onBeforeUnmount(() => {
         <template v-for="obj in visibleObjects" :key="obj.id">
           <div
             v-if="obj.type !== 'connector'"
-            class="absolute border shadow-md"
+            :data-object-id="obj.id"
+            class="absolute border shadow-md transition-shadow"
             :class="[
               obj.type === 'ellipse' ? 'rounded-full' : 'rounded-lg',
-              obj.type === 'frame' ? 'z-0 border-dashed border-sky-400/70' : 'z-10 border-slate-900/20',
+              obj.type === 'frame'
+                ? 'z-0 border-dashed border-sky-400/70'
+                : obj.type === 'text'
+                  ? 'z-10 border-transparent hover:border-slate-600/80'
+                  : 'z-10 border-slate-900/20 hover:shadow-lg',
               selectedId === obj.id ? 'ring-2 ring-indigo-500' : '',
+              connectorSourceId === obj.id ? 'ring-2 ring-amber-400' : '',
+              editingId === obj.id
+                ? 'cursor-text'
+                : activeTool === 'connector'
+                  ? 'cursor-pointer'
+                  : canEdit
+                    ? 'cursor-move'
+                    : 'cursor-default',
             ]"
             :style="{
               left: `${obj.x}px`,
@@ -729,13 +766,13 @@ onBeforeUnmount(() => {
               color: obj.type === 'text' || obj.fill === '#1e293b' ? '#f8fafc' : '#0f172a',
             }"
             @pointerdown="(e) => onObjectPointerDown(e, obj)"
-            @dblclick.stop="(e) => startEditing(obj.id, e)"
+            @dblclick.stop="startEditing(obj.id)"
           >
             <textarea
               :value="obj.text"
               :readonly="!canEdit"
               :aria-label="`${obj.type} text`"
-              class="h-full w-full resize-none bg-transparent p-2 text-sm outline-none"
+              class="h-full w-full resize-none bg-transparent p-2 text-sm outline-none select-text"
               :class="[
                 obj.type === 'frame' ? 'text-xs font-semibold text-sky-200' : '',
                 editingId === obj.id ? 'pointer-events-auto cursor-text' : 'pointer-events-none',
