@@ -22,6 +22,10 @@ const board = useBoardYjs({
 })
 
 const viewportRef = ref<HTMLElement | null>(null)
+const viewportSize = reactive({ width: 1280, height: 800 })
+let resizeObserver: ResizeObserver | null = null
+let moveRafId: number | null = null
+let pendingPointer: { clientX: number; clientY: number } | null = null
 const pan = reactive({ x: 0, y: 0 })
 const zoom = ref(1)
 const activeTool = ref<'select' | BoardObjectType>('select')
@@ -50,8 +54,8 @@ const objectList = computed(() => Object.values(board.objects.value))
 
 // Viewport culling so 2,000+ objects stay smooth during pan/zoom
 const visibleObjects = computed(() => {
-  const width = viewportRef.value?.clientWidth ?? 1280
-  const height = viewportRef.value?.clientHeight ?? 800
+  const width = viewportSize.width
+  const height = viewportSize.height
   const margin = 240
   const minX = (-pan.x - margin) / zoom.value
   const minY = (-pan.y - margin) / zoom.value
@@ -87,7 +91,7 @@ function defaultSize(type: BoardObjectType) {
     case 'sticky':
       return { w: 180, h: 140, fill: '#fef08a', text: 'Sticky note' }
     case 'frame':
-      return { w: 460, h: 320, fill: 'rgba(248,250,252,0.5)', text: 'Frame' }
+      return { w: 460, h: 320, fill: 'rgba(15,23,42,0.45)', text: 'Frame' }
     case 'ellipse':
       return { w: 150, h: 110, fill: '#dbeafe', text: '' }
     case 'text':
@@ -192,28 +196,43 @@ function onResizePointerDown(e: PointerEvent, obj: BoardObject) {
   }
 }
 
+function flushDragMove() {
+  moveRafId = null
+  if (!dragState || !pendingPointer) return
+  const { clientX, clientY } = pendingPointer
+  pendingPointer = null
+  if (dragState.mode === 'pan') {
+    pan.x = dragState.origX + (clientX - dragState.startX)
+    pan.y = dragState.origY + (clientY - dragState.startY)
+  } else if (dragState.mode === 'move') {
+    board.updateObject(dragState.id, {
+      x: Math.round(dragState.origX + (clientX - dragState.startX) / zoom.value),
+      y: Math.round(dragState.origY + (clientY - dragState.startY) / zoom.value),
+    })
+  } else if (dragState.mode === 'resize') {
+    board.updateObject(dragState.id, {
+      w: Math.max(48, Math.round(dragState.origW + (clientX - dragState.startX) / zoom.value)),
+      h: Math.max(36, Math.round(dragState.origH + (clientY - dragState.startY) / zoom.value)),
+    })
+  }
+}
+
 function onWindowPointerMove(e: PointerEvent) {
   const world = screenToWorld(e.clientX, e.clientY)
   board.setCursor(world.x, world.y)
 
   if (!dragState) return
-  if (dragState.mode === 'pan') {
-    pan.x = dragState.origX + (e.clientX - dragState.startX)
-    pan.y = dragState.origY + (e.clientY - dragState.startY)
-  } else if (dragState.mode === 'move') {
-    board.updateObject(dragState.id, {
-      x: Math.round(dragState.origX + (e.clientX - dragState.startX) / zoom.value),
-      y: Math.round(dragState.origY + (e.clientY - dragState.startY) / zoom.value),
-    })
-  } else if (dragState.mode === 'resize') {
-    board.updateObject(dragState.id, {
-      w: Math.max(48, Math.round(dragState.origW + (e.clientX - dragState.startX) / zoom.value)),
-      h: Math.max(36, Math.round(dragState.origH + (e.clientY - dragState.startY) / zoom.value)),
-    })
+  pendingPointer = { clientX: e.clientX, clientY: e.clientY }
+  if (moveRafId === null) {
+    moveRafId = requestAnimationFrame(flushDragMove)
   }
 }
 
 function onWindowPointerUp() {
+  if (moveRafId !== null) {
+    cancelAnimationFrame(moveRafId)
+    flushDragMove()
+  }
   dragState = null
 }
 
@@ -230,14 +249,29 @@ function onWheel(e: WheelEvent) {
   pan.y = sy - worldBefore.y * zoom.value
 }
 
+function isEditableTarget(el: Element | null): boolean {
+  if (!el) return false
+  const tag = el.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable
+}
+
 function onKeyDown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    connectorSourceId.value = null
+    activeTool.value = 'select'
+    editingId.value = null
+    selectedId.value = null
+    return
+  }
+
   if (!canEdit.value) return
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+    if (isEditableTarget(document.activeElement)) return
     e.preventDefault()
     if (e.shiftKey) board.redo()
     else board.undo()
   } else if (e.key === 'Delete' || e.key === 'Backspace') {
-    if (selectedId.value && document.activeElement?.tagName !== 'TEXTAREA') {
+    if (selectedId.value && !isEditableTarget(document.activeElement)) {
       board.deleteObject(selectedId.value)
       selectedId.value = null
     }
@@ -255,12 +289,29 @@ function connectorEndpoints(obj: BoardObject) {
 }
 
 onMounted(() => {
+  if (viewportRef.value) {
+    viewportSize.width = viewportRef.value.clientWidth || 1280
+    viewportSize.height = viewportRef.value.clientHeight || 800
+    resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (!entry) return
+      viewportSize.width = entry.contentRect.width || 1280
+      viewportSize.height = entry.contentRect.height || 800
+    })
+    resizeObserver.observe(viewportRef.value)
+  }
   window.addEventListener('pointermove', onWindowPointerMove)
   window.addEventListener('pointerup', onWindowPointerUp)
   window.addEventListener('keydown', onKeyDown)
 })
 
 onBeforeUnmount(() => {
+  if (moveRafId !== null) {
+    cancelAnimationFrame(moveRafId)
+    moveRafId = null
+  }
+  resizeObserver?.disconnect()
+  resizeObserver = null
   window.removeEventListener('pointermove', onWindowPointerMove)
   window.removeEventListener('pointerup', onWindowPointerUp)
   window.removeEventListener('keydown', onKeyDown)
@@ -271,24 +322,26 @@ onBeforeUnmount(() => {
 <template>
   <div class="relative h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 select-none">
     <!-- Top Toolbar -->
-    <div class="fixed top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/95 px-3 py-1.5 shadow-xl">
+    <div role="toolbar" aria-label="Board tools" class="fixed top-3 left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900/95 px-3 py-1.5 shadow-xl">
       <button
         v-for="tool in (['select', 'sticky', 'rect', 'ellipse', 'text', 'connector', 'frame'] as const)"
         :key="tool"
+        type="button"
+        :aria-pressed="activeTool === tool"
         :disabled="!canEdit && tool !== 'select'"
-        class="rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition disabled:opacity-40"
+        class="rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40"
         :class="activeTool === tool ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
         @click="activeTool = tool; connectorSourceId = null"
       >
         {{ tool }}
       </button>
 
-      <span class="mx-1 h-4 w-px bg-slate-700" />
+      <span class="mx-1 h-4 w-px bg-slate-700" aria-hidden="true" />
 
-      <button class="rounded-lg bg-slate-800 px-2 py-1 text-xs disabled:opacity-40" :disabled="!canEdit || !board.canUndo.value" @click="board.undo()">
+      <button type="button" title="Undo (Ctrl+Z)" class="rounded-lg bg-slate-800 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40" :disabled="!canEdit || !board.canUndo.value" @click="board.undo()">
         Undo
       </button>
-      <button class="rounded-lg bg-slate-800 px-2 py-1 text-xs disabled:opacity-40" :disabled="!canEdit || !board.canRedo.value" @click="board.redo()">
+      <button type="button" title="Redo (Ctrl+Shift+Z)" class="rounded-lg bg-slate-800 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40" :disabled="!canEdit || !board.canRedo.value" @click="board.redo()">
         Redo
       </button>
 
@@ -296,10 +349,12 @@ onBeforeUnmount(() => {
         {{ props.role === 'commenter' ? 'Comment only' : 'View only' }}
       </span>
 
-      <span class="mx-1 h-4 w-px bg-slate-700" />
+      <span class="mx-1 h-4 w-px bg-slate-700" aria-hidden="true" />
 
-      <span class="text-xs text-slate-400">{{ Math.round(zoom * 100) }}%</span>
+      <span class="text-xs text-slate-400" aria-label="Zoom level">{{ Math.round(zoom * 100) }}%</span>
       <span
+        role="status"
+        aria-live="polite"
         class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
         :class="board.status.value === 'connected' ? 'bg-emerald-950 text-emerald-300' : 'bg-amber-950 text-amber-300'"
       >
@@ -337,7 +392,7 @@ onBeforeUnmount(() => {
             class="absolute border shadow-sm"
             :class="[
               obj.type === 'ellipse' ? 'rounded-full' : 'rounded-lg',
-              obj.type === 'frame' ? 'border-dashed border-sky-400/70' : 'border-slate-900/20',
+              obj.type === 'frame' ? 'z-0 border-dashed border-sky-400/70' : 'z-10 border-slate-900/20',
               selectedId === obj.id ? 'ring-2 ring-indigo-500' : '',
             ]"
             :style="{
@@ -354,6 +409,7 @@ onBeforeUnmount(() => {
             <textarea
               :value="obj.text"
               :readonly="!canEdit"
+              :aria-label="`${obj.type} text`"
               class="h-full w-full resize-none bg-transparent p-2 text-sm outline-none"
               :class="[
                 obj.type === 'frame' ? 'text-xs font-semibold text-sky-200' : '',
@@ -364,7 +420,9 @@ onBeforeUnmount(() => {
               @input="(e) => canEdit && board.updateObject(obj.id, { text: (e.target as HTMLTextAreaElement).value })"
             />
             <div
-              v-if="canEdit"
+              v-if="canEdit && selectedId === obj.id"
+              role="presentation"
+              aria-label="Resize object"
               class="absolute right-0 bottom-0 h-3.5 w-3.5 cursor-nwse-resize rounded-tl bg-indigo-500"
               @pointerdown="(e) => onResizePointerDown(e, obj)"
             />

@@ -98,8 +98,17 @@ export function useBoardYjs(opts: {
     objects.value = next
   }
 
+  let rafId: number | null = null
+  const scheduleSync = () => {
+    if (rafId !== null) return
+    rafId = requestAnimationFrame(() => {
+      rafId = null
+      syncObjectsFromYjs()
+    })
+  }
+
   objectsMap.observeDeep(() => {
-    requestAnimationFrame(syncObjectsFromYjs)
+    scheduleSync()
   })
 
   const syncCursorsFromAwareness = () => {
@@ -139,11 +148,13 @@ export function useBoardYjs(opts: {
     }
   }
 
-  const sendAwarenessState = (cursor?: { x: number; y: number }) => {
-    awareness.setLocalStateField('user', {
-      name: opts.userName,
-      role: opts.role || 'editor',
-    })
+  const sendAwarenessState = (cursor?: { x: number; y: number }, includeUser = false) => {
+    if (includeUser) {
+      awareness.setLocalStateField('user', {
+        name: opts.userName,
+        role: opts.role || 'editor',
+      })
+    }
     if (cursor) {
       awareness.setLocalStateField('cursor', cursor)
     }
@@ -168,7 +179,7 @@ export function useBoardYjs(opts: {
       encoding.writeVarUint(syncEnc, MSG_SYNC)
       syncProtocol.writeSyncStep1(syncEnc, doc)
       sendBinary(encoding.toUint8Array(syncEnc))
-      sendAwarenessState()
+      sendAwarenessState(undefined, true)
     })
 
     socket.addEventListener('message', (event) => {
@@ -184,7 +195,7 @@ export function useBoardYjs(opts: {
         if (encoding.length(replyEnc) > 1) {
           sendBinary(encoding.toUint8Array(replyEnc))
         }
-        syncObjectsFromYjs()
+        scheduleSync()
       } else if (msgType === MSG_AWARENESS) {
         const update = decoding.readVarUint8Array(dec)
         applyAwarenessUpdate(awareness, update, 'ws-remote')
@@ -268,6 +279,10 @@ export function useBoardYjs(opts: {
 
   const destroy = () => {
     disposed = true
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId)
+      rafId = null
+    }
     if (reconnectTimer) clearTimeout(reconnectTimer)
     removeAwarenessStates(awareness, [doc.clientID], 'local-close')
     ws?.close()
