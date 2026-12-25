@@ -13,7 +13,7 @@ import {
   applyAwarenessUpdate,
   removeAwarenessStates,
 } from 'y-protocols/awareness';
-import { initDb } from './db';
+import { initDb, pool } from './db';
 import { getOrLoadDoc, evictDoc } from './yjsStore';
 import { createRedisClient } from './redisConfig';
 import { evalRouter } from './routes/eval';
@@ -162,6 +162,15 @@ async function main() {
   app.use('/api', collabRouter);
   app.use('/api', aiRouter);
 
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    if (err?.code === '22P02') {
+      res.status(400).json({ error: 'Invalid identifier format' });
+      return;
+    }
+    console.error('[server] unhandled error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  });
+
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
 
@@ -299,6 +308,23 @@ async function main() {
   server.listen(PORT, () => {
     console.log(`Mirro server + /yjs WS listening on http://localhost:${PORT}`);
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`[server] received ${signal}, shutting down...`);
+    for (const timer of evictionTimers.values()) {
+      clearTimeout(timer);
+    }
+    evictionTimers.clear();
+    wss.close();
+    server.close(() => {
+      void aiSubscriber.quit().catch(() => {});
+      void pool.end().catch(() => {}).finally(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(1), 10_000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 main().catch((err) => {
