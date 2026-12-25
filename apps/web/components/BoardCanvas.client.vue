@@ -22,6 +22,7 @@ const pan = reactive({ x: 0, y: 0 })
 const zoom = ref(1)
 const activeTool = ref<'select' | BoardObjectType>('select')
 const selectedId = ref<string | null>(null)
+const editingId = ref<string | null>(null)
 const connectorSourceId = ref<string | null>(null)
 
 type DragState =
@@ -82,6 +83,7 @@ function onCanvasPointerDown(e: PointerEvent) {
 
   if (e.button === 1 || e.shiftKey || activeTool.value === 'select') {
     selectedId.value = null
+    editingId.value = null
     dragState = { mode: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y }
     return
   }
@@ -100,6 +102,14 @@ function onCanvasPointerDown(e: PointerEvent) {
   })
   selectedId.value = id
   activeTool.value = 'select'
+}
+
+function startEditing(id: string, e: MouseEvent) {
+  editingId.value = id
+  const target = e.currentTarget as HTMLElement | null
+  nextTick(() => {
+    target?.querySelector('textarea')?.focus()
+  })
 }
 
 function onObjectPointerDown(e: PointerEvent, obj: BoardObject) {
@@ -129,6 +139,9 @@ function onObjectPointerDown(e: PointerEvent, obj: BoardObject) {
   }
 
   selectedId.value = obj.id
+  if (editingId.value && editingId.value !== obj.id) {
+    editingId.value = null
+  }
   dragState = {
     mode: 'move',
     id: obj.id,
@@ -302,12 +315,17 @@ onBeforeUnmount(() => {
               color: obj.type === 'text' ? '#f8fafc' : '#0f172a',
             }"
             @pointerdown="(e) => onObjectPointerDown(e, obj)"
+            @dblclick.stop="(e) => startEditing(obj.id, e)"
           >
             <textarea
               :value="obj.text"
               class="h-full w-full resize-none bg-transparent p-2 text-sm outline-none"
-              :class="obj.type === 'frame' ? 'text-xs font-semibold text-sky-200' : ''"
-              @pointerdown.stop
+              :class="[
+                obj.type === 'frame' ? 'text-xs font-semibold text-sky-200' : '',
+                editingId === obj.id ? 'pointer-events-auto cursor-text' : 'pointer-events-none',
+              ]"
+              @pointerdown="(e) => editingId === obj.id && e.stopPropagation()"
+              @blur="editingId === obj.id && (editingId = null)"
               @input="(e) => board.updateObject(obj.id, { text: (e.target as HTMLTextAreaElement).value })"
             />
             <div
