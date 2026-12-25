@@ -9,6 +9,7 @@ const email = ref('')
 const username = ref('')
 const password = ref('')
 const errorMsg = ref('')
+const isSubmitting = ref(false)
 
 const user = ref<{ id: string; email: string; username: string } | null>(null)
 const sessionToken = ref<string>(
@@ -42,7 +43,9 @@ function clearSession() {
 }
 
 async function submitAuth() {
+  if (isSubmitting.value) return
   errorMsg.value = ''
+  isSubmitting.value = true
   const endpoint = mode.value === 'register' ? '/api/auth/register' : '/api/auth/login'
   const payload = mode.value === 'register'
     ? { email: email.value, username: username.value, password: password.value }
@@ -69,7 +72,18 @@ async function submitAuth() {
     await loadWorkspaceData()
   } catch {
     errorMsg.value = 'Network error. Please try again.'
+  } finally {
+    isSubmitting.value = false
   }
+}
+
+function signOut() {
+  localStorage.removeItem('mirro_user')
+  user.value = null
+  workspaces.value = []
+  boards.value = []
+  notifications.value = []
+  errorMsg.value = ''
 }
 
 async function loadWorkspaceData() {
@@ -101,8 +115,9 @@ async function loadWorkspaceData() {
 }
 
 async function createBoard() {
-  if (!user.value || !workspaces.value[0] || !newBoardTitle.value.trim()) return
+  if (isSubmitting.value || !user.value || !workspaces.value[0] || !newBoardTitle.value.trim()) return
   errorMsg.value = ''
+  isSubmitting.value = true
   try {
     const res = await fetch(`${apiBase}/api/workspaces/${workspaces.value[0].id}/boards`, {
       method: 'POST',
@@ -126,6 +141,8 @@ async function createBoard() {
     })
   } catch {
     errorMsg.value = 'Network error while creating board.'
+  } finally {
+    isSubmitting.value = false
   }
 }
 
@@ -224,15 +241,17 @@ onMounted(async () => {
       <h1 class="text-xl font-semibold">Mirro Workspaces</h1>
       <p class="mt-1 text-xs text-slate-400">Sign in or register to manage boards, @mentions, and snapshots.</p>
       <div class="mt-4 flex gap-2 text-xs">
-        <button class="flex-1 rounded-lg py-1.5" :class="mode === 'login' ? 'bg-indigo-600' : 'bg-slate-800'" @click="mode = 'login'">Login</button>
-        <button class="flex-1 rounded-lg py-1.5" :class="mode === 'register' ? 'bg-indigo-600' : 'bg-slate-800'" @click="mode = 'register'">Register</button>
+        <button type="button" :aria-pressed="mode === 'login'" class="flex-1 rounded-lg py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="mode === 'login' ? 'bg-indigo-600' : 'bg-slate-800'" @click="mode = 'login'">Login</button>
+        <button type="button" :aria-pressed="mode === 'register'" class="flex-1 rounded-lg py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="mode === 'register' ? 'bg-indigo-600' : 'bg-slate-800'" @click="mode = 'register'">Register</button>
       </div>
       <form class="mt-4 space-y-3" @submit.prevent="submitAuth">
-        <input v-model="email" type="email" required placeholder="Email" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
-        <input v-if="mode === 'register'" v-model="username" required placeholder="Username (for @mentions)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
-        <input v-model="password" type="password" required placeholder="Password" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm" />
-        <p v-if="errorMsg" class="text-xs text-rose-400">{{ errorMsg }}</p>
-        <button type="submit" class="w-full rounded-lg bg-indigo-600 py-2 text-sm font-medium">Continue</button>
+        <input v-model="email" type="email" required aria-label="Email" placeholder="Email" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+        <input v-if="mode === 'register'" v-model="username" required aria-label="Username" placeholder="Username (for @mentions)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+        <input v-model="password" type="password" required aria-label="Password" placeholder="Password" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+        <p v-if="errorMsg" role="alert" class="text-xs text-rose-400">{{ errorMsg }}</p>
+        <button type="submit" :disabled="isSubmitting" class="w-full rounded-lg bg-indigo-600 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50">
+          {{ isSubmitting ? 'Please wait...' : 'Continue' }}
+        </button>
       </form>
     </div>
 
@@ -242,9 +261,14 @@ onMounted(async () => {
           <h1 class="text-2xl font-semibold">{{ workspaces[0]?.name || 'Mirro Workspace' }}</h1>
           <p class="text-xs text-slate-400">Signed in as @{{ user.username }}</p>
         </div>
-        <div class="flex gap-2">
-          <input v-model="newBoardTitle" placeholder="New board title..." class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm" />
-          <button class="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium" @click="createBoard">Create Board</button>
+        <div class="flex flex-wrap gap-2">
+          <input v-model="newBoardTitle" aria-label="New board title" placeholder="New board title..." class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+          <button type="button" :disabled="isSubmitting || !workspaces[0] || !newBoardTitle.trim()" class="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40" @click="createBoard">
+            {{ isSubmitting ? 'Creating...' : 'Create Board' }}
+          </button>
+          <button type="button" class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="signOut">
+            Sign out
+          </button>
         </div>
       </header>
 
@@ -255,7 +279,10 @@ onMounted(async () => {
       <section class="grid gap-6 md:grid-cols-3">
         <div class="space-y-2 md:col-span-2">
           <h2 class="text-sm font-semibold text-slate-300">Boards</h2>
-          <div class="grid gap-3 sm:grid-cols-2">
+          <p v-if="boards.length === 0" class="rounded-xl border border-dashed border-slate-800 p-4 text-xs text-slate-400">
+            No boards yet. Create your first board above.
+          </p>
+          <div v-else class="grid gap-3 sm:grid-cols-2">
             <button
               v-for="b in boards"
               :key="b.id"
@@ -270,7 +297,10 @@ onMounted(async () => {
 
         <div class="space-y-2">
           <h2 class="text-sm font-semibold text-slate-300">Notifications</h2>
-          <div class="space-y-2">
+          <p v-if="notifications.length === 0" class="rounded-xl border border-dashed border-slate-800 p-4 text-xs text-slate-400">
+            No notifications yet.
+          </p>
+          <div v-else class="space-y-2">
             <div v-for="n in notifications" :key="n.id" class="rounded-xl border border-slate-800 bg-slate-900 p-3 text-xs">
               <p class="text-slate-200">{{ n.body || 'Mentioned in a board comment' }}</p>
               <button v-if="!n.read_at" class="mt-2 text-[11px] text-indigo-400" @click="markRead(n.id)">Mark read</button>
