@@ -1,6 +1,7 @@
 [build]
-  command = "bun run --cwd apps/web build"
-  publish = "apps/web/.output/public"
+  base = "apps/web"
+  command = "bunx nuxt generate"
+  publish = ".output/public"
 
 [[redirects]]
   from = "/*"
