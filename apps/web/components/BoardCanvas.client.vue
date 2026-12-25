@@ -91,7 +91,7 @@ function defaultSize(type: BoardObjectType) {
     case 'sticky':
       return { w: 180, h: 140, fill: '#fef08a', text: 'Sticky note' }
     case 'frame':
-      return { w: 460, h: 320, fill: 'rgba(248,250,252,0.5)', text: 'Frame' }
+      return { w: 460, h: 320, fill: 'rgba(15,23,42,0.45)', text: 'Frame' }
     case 'ellipse':
       return { w: 150, h: 110, fill: '#dbeafe', text: '' }
     case 'text':
@@ -388,7 +388,7 @@ onBeforeUnmount(() => {
             class="absolute border shadow-sm"
             :class="[
               obj.type === 'ellipse' ? 'rounded-full' : 'rounded-lg',
-              obj.type === 'frame' ? 'border-dashed border-sky-400/70' : 'border-slate-900/20',
+              obj.type === 'frame' ? 'z-0 border-dashed border-sky-400/70' : 'z-10 border-slate-900/20',
               selectedId === obj.id ? 'ring-2 ring-indigo-500' : '',
             ]"
             :style="{
@@ -415,7 +415,7 @@ onBeforeUnmount(() => {
               @input="(e) => canEdit && board.updateObject(obj.id, { text: (e.target as HTMLTextAreaElement).value })"
             />
             <div
-              v-if="canEdit"
+              v-if="canEdit && selectedId === obj.id"
               class="absolute right-0 bottom-0 h-3.5 w-3.5 cursor-nwse-resize rounded-tl bg-indigo-500"
               @pointerdown="(e) => onResizePointerDown(e, obj)"
             />
