@@ -27,7 +27,17 @@ aiRouter.post('/boards/:boardId/ai-jobs', requireAuth, requireRole('owner', 'edi
     [jobId, req.params.boardId, type]
   );
 
-  await aiQueue.add(type, { jobId, boardId: req.params.boardId, type, prompt }, { jobId });
+  await aiQueue.add(
+    type,
+    { jobId, boardId: req.params.boardId, type, prompt },
+    {
+      jobId,
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 1000 },
+      removeOnComplete: 100,
+      removeOnFail: 200,
+    }
+  );
   res.status(202).json({ jobId, status: 'queued', progress: 0 });
 });
 

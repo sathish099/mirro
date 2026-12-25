@@ -172,7 +172,7 @@ async function main() {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 });
 
   server.on('upgrade', (req, socket, head) => {
     const rawUrl = req.url || '/';
@@ -238,47 +238,52 @@ async function main() {
     }
 
     ws.on('message', (raw: RawData) => {
-      const payload = toUint8Array(raw);
-      if (payload.byteLength === 0) return;
+      try {
+        const payload = toUint8Array(raw);
+        if (payload.byteLength === 0) return;
 
-      const decoder = decoding.createDecoder(payload);
-      const msgType = decoding.readVarUint(decoder);
+        const decoder = decoding.createDecoder(payload);
+        const msgType = decoding.readVarUint(decoder);
 
-      if (msgType === MSG_SYNC) {
-        const syncType = decoding.peekVarUint(decoder);
-        // Reject incoming Update (2) for viewer/commenter
-        if (syncType === syncProtocol.messageYjsUpdate && !canWriteBoard(client.role)) {
-          ws.close(4003, 'Forbidden: read-only role');
-          return;
-        }
-        // Allow initial SyncStep2 handshake for read-only roles without applying client-authored mutations
-        if (syncType === syncProtocol.messageYjsSyncStep2 && !canWriteBoard(client.role)) {
-          return;
-        }
-
-        const replyEncoder = encoding.createEncoder();
-        encoding.writeVarUint(replyEncoder, MSG_SYNC);
-        syncProtocol.readSyncMessage(decoder, replyEncoder, room.doc, 'ws-sync');
-
-        if (encoding.length(replyEncoder) > 1) {
-          sendBinary(ws, encoding.toUint8Array(replyEncoder));
-        }
-        return;
-      }
-
-      if (msgType === MSG_AWARENESS) {
-        const update = decoding.readVarUint8Array(decoder);
-        const beforeIds = new Set(room.awareness.getStates().keys());
-        applyAwarenessUpdate(room.awareness, update, 'ws-awareness');
-        for (const id of room.awareness.getStates().keys()) {
-          if (!beforeIds.has(id)) {
-            client.clientIds.add(id);
+        if (msgType === MSG_SYNC) {
+          const syncType = decoding.peekVarUint(decoder);
+          // Reject incoming Update (2) for viewer/commenter
+          if (syncType === syncProtocol.messageYjsUpdate && !canWriteBoard(client.role)) {
+            ws.close(4003, 'Forbidden: read-only role');
+            return;
           }
+          // Allow initial SyncStep2 handshake for read-only roles without applying client-authored mutations
+          if (syncType === syncProtocol.messageYjsSyncStep2 && !canWriteBoard(client.role)) {
+            return;
+          }
+
+          const replyEncoder = encoding.createEncoder();
+          encoding.writeVarUint(replyEncoder, MSG_SYNC);
+          syncProtocol.readSyncMessage(decoder, replyEncoder, room.doc, 'ws-sync');
+
+          if (encoding.length(replyEncoder) > 1) {
+            sendBinary(ws, encoding.toUint8Array(replyEncoder));
+          }
+          return;
         }
-        const outEncoder = encoding.createEncoder();
-        encoding.writeVarUint(outEncoder, MSG_AWARENESS);
-        encoding.writeVarUint8Array(outEncoder, update);
-        broadcastBinary(room, encoding.toUint8Array(outEncoder), ws);
+
+        if (msgType === MSG_AWARENESS) {
+          const update = decoding.readVarUint8Array(decoder);
+          const beforeIds = new Set(room.awareness.getStates().keys());
+          applyAwarenessUpdate(room.awareness, update, 'ws-awareness');
+          for (const id of room.awareness.getStates().keys()) {
+            if (!beforeIds.has(id)) {
+              client.clientIds.add(id);
+            }
+          }
+          const outEncoder = encoding.createEncoder();
+          encoding.writeVarUint(outEncoder, MSG_AWARENESS);
+          encoding.writeVarUint8Array(outEncoder, update);
+          broadcastBinary(room, encoding.toUint8Array(outEncoder), ws);
+        }
+      } catch (err) {
+        console.error(`[ws] malformed frame board=${boardId} user=${client.userId}:`, err);
+        ws.close(4000, 'Malformed frame');
       }
     });
 
