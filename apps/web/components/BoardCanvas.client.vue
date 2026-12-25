@@ -1,0 +1,341 @@
+<script setup lang="ts">
+import { useBoardYjs, type BoardObject, type BoardObjectType } from '~/composables/useBoardYjs'
+
+const props = defineProps<{
+  boardId: string
+  token: string
+  userName: string
+  role?: string
+}>()
+
+const config = useRuntimeConfig()
+const board = useBoardYjs({
+  boardId: props.boardId,
+  token: props.token,
+  wsBaseUrl: config.public.wsUrl,
+  userName: props.userName,
+  role: props.role,
+})
+
+const viewportRef = ref<HTMLElement | null>(null)
+const pan = reactive({ x: 0, y: 0 })
+const zoom = ref(1)
+const activeTool = ref<'select' | BoardObjectType>('select')
+const selectedId = ref<string | null>(null)
+const connectorSourceId = ref<string | null>(null)
+
+type DragState =
+  | { mode: 'pan'; startX: number; startY: number; origX: number; origY: number }
+  | { mode: 'move'; id: string; startX: number; startY: number; origX: number; origY: number }
+  | { mode: 'resize'; id: string; startX: number; startY: number; origW: number; origH: number }
+  | null
+
+let dragState: DragState = null
+
+const objectList = computed(() => Object.values(board.objects.value))
+
+// Viewport culling so 2,000+ objects stay smooth during pan/zoom
+const visibleObjects = computed(() => {
+  const width = viewportRef.value?.clientWidth ?? 1280
+  const height = viewportRef.value?.clientHeight ?? 800
+  const margin = 240
+  const minX = (-pan.x - margin) / zoom.value
+  const minY = (-pan.y - margin) / zoom.value
+  const maxX = (width - pan.x + margin) / zoom.value
+  const maxY = (height - pan.y + margin) / zoom.value
+
+  return objectList.value.filter((obj) => {
+    if (obj.type === 'connector') return true
+    return obj.x + obj.w >= minX && obj.x <= maxX && obj.y + obj.h >= minY && obj.y <= maxY
+  })
+})
+
+function screenToWorld(clientX: number, clientY: number) {
+  const rect = viewportRef.value?.getBoundingClientRect()
+  const sx = clientX - (rect?.left ?? 0)
+  const sy = clientY - (rect?.top ?? 0)
+  return {
+    x: (sx - pan.x) / zoom.value,
+    y: (sy - pan.y) / zoom.value,
+  }
+}
+
+function defaultSize(type: BoardObjectType) {
+  switch (type) {
+    case 'sticky':
+      return { w: 180, h: 140, fill: '#fef08a', text: 'Sticky note' }
+    case 'frame':
+      return { w: 460, h: 320, fill: 'rgba(248,250,252,0.5)', text: 'Frame' }
+    case 'ellipse':
+      return { w: 150, h: 110, fill: '#dbeafe', text: '' }
+    case 'text':
+      return { w: 200, h: 48, fill: 'transparent', text: 'Text block' }
+    case 'connector':
+      return { w: 160, h: 40, fill: 'transparent', text: '' }
+    default:
+      return { w: 160, h: 110, fill: '#e2e8f0', text: '' }
+  }
+}
+
+function onCanvasPointerDown(e: PointerEvent) {
+  const world = screenToWorld(e.clientX, e.clientY)
+
+  if (e.button === 1 || e.shiftKey || activeTool.value === 'select') {
+    selectedId.value = null
+    dragState = { mode: 'pan', startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y }
+    return
+  }
+
+  if (activeTool.value === 'connector') return
+
+  const preset = defaultSize(activeTool.value)
+  const id = board.createObject({
+    type: activeTool.value,
+    x: Math.round(world.x - preset.w / 2),
+    y: Math.round(world.y - preset.h / 2),
+    w: preset.w,
+    h: preset.h,
+    text: preset.text,
+    fill: preset.fill,
+  })
+  selectedId.value = id
+  activeTool.value = 'select'
+}
+
+function onObjectPointerDown(e: PointerEvent, obj: BoardObject) {
+  e.stopPropagation()
+
+  if (activeTool.value === 'connector') {
+    if (!connectorSourceId.value) {
+      connectorSourceId.value = obj.id
+      return
+    }
+    if (connectorSourceId.value !== obj.id) {
+      const from = board.objects.value[connectorSourceId.value]
+      board.createObject({
+        type: 'connector',
+        x: from ? from.x + from.w / 2 : obj.x,
+        y: from ? from.y + from.h / 2 : obj.y,
+        w: Math.max(40, Math.abs(obj.x - (from?.x ?? obj.x))),
+        h: Math.max(40, Math.abs(obj.y - (from?.y ?? obj.y))),
+        text: '',
+        fromId: connectorSourceId.value,
+        toId: obj.id,
+      })
+    }
+    connectorSourceId.value = null
+    activeTool.value = 'select'
+    return
+  }
+
+  selectedId.value = obj.id
+  dragState = {
+    mode: 'move',
+    id: obj.id,
+    startX: e.clientX,
+    startY: e.clientY,
+    origX: obj.x,
+    origY: obj.y,
+  }
+}
+
+function onResizePointerDown(e: PointerEvent, obj: BoardObject) {
+  e.stopPropagation()
+  dragState = {
+    mode: 'resize',
+    id: obj.id,
+    startX: e.clientX,
+    startY: e.clientY,
+    origW: obj.w,
+    origH: obj.h,
+  }
+}
+
+function onWindowPointerMove(e: PointerEvent) {
+  const world = screenToWorld(e.clientX, e.clientY)
+  board.setCursor(world.x, world.y)
+
+  if (!dragState) return
+  if (dragState.mode === 'pan') {
+    pan.x = dragState.origX + (e.clientX - dragState.startX)
+    pan.y = dragState.origY + (e.clientY - dragState.startY)
+  } else if (dragState.mode === 'move') {
+    board.updateObject(dragState.id, {
+      x: Math.round(dragState.origX + (e.clientX - dragState.startX) / zoom.value),
+      y: Math.round(dragState.origY + (e.clientY - dragState.startY) / zoom.value),
+    })
+  } else if (dragState.mode === 'resize') {
+    board.updateObject(dragState.id, {
+      w: Math.max(48, Math.round(dragState.origW + (e.clientX - dragState.startX) / zoom.value)),
+      h: Math.max(36, Math.round(dragState.origH + (e.clientY - dragState.startY) / zoom.value)),
+    })
+  }
+}
+
+function onWindowPointerUp() {
+  dragState = null
+}
+
+function onWheel(e: WheelEvent) {
+  e.preventDefault()
+  const factor = e.deltaY < 0 ? 1.1 : 0.9
+  const nextZoom = Math.min(3, Math.max(0.15, Number((zoom.value * factor).toFixed(2))))
+  const worldBefore = screenToWorld(e.clientX, e.clientY)
+  zoom.value = nextZoom
+  const rect = viewportRef.value?.getBoundingClientRect()
+  const sx = e.clientX - (rect?.left ?? 0)
+  const sy = e.clientY - (rect?.top ?? 0)
+  pan.x = sx - worldBefore.x * zoom.value
+  pan.y = sy - worldBefore.y * zoom.value
+}
+
+function onKeyDown(e: KeyboardEvent) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+    e.preventDefault()
+    if (e.shiftKey) board.redo()
+    else board.undo()
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (selectedId.value && document.activeElement?.tagName !== 'TEXTAREA') {
+      board.deleteObject(selectedId.value)
+      selectedId.value = null
+    }
+  }
+}
+
+function connectorEndpoints(obj: BoardObject) {
+  const from = obj.fromId ? board.objects.value[obj.fromId] : undefined
+  const to = obj.toId ? board.objects.value[obj.toId] : undefined
+  const x1 = from ? from.x + from.w / 2 : obj.x
+  const y1 = from ? from.y + from.h / 2 : obj.y
+  const x2 = to ? to.x + to.w / 2 : obj.x + obj.w
+  const y2 = to ? to.y + to.h / 2 : obj.y + obj.h
+  return { x1, y1, x2, y2 }
+}
+
+onMounted(() => {
+  window.addEventListener('pointermove', onWindowPointerMove)
+  window.addEventListener('pointerup', onWindowPointerUp)
+  window.addEventListener('keydown', onKeyDown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('pointermove', onWindowPointerMove)
+  window.removeEventListener('pointerup', onWindowPointerUp)
+  window.removeEventListener('keydown', onKeyDown)
+  board.destroy()
+})
+</script>
+
+<template>
+  <div class="relative h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 select-none">
+    <!-- Top Toolbar -->
+    <div class="fixed top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/95 px-3 py-1.5 shadow-xl">
+      <button
+        v-for="tool in (['select', 'sticky', 'rect', 'ellipse', 'text', 'connector', 'frame'] as const)"
+        :key="tool"
+        class="rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition"
+        :class="activeTool === tool ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
+        @click="activeTool = tool; connectorSourceId = null"
+      >
+        {{ tool }}
+      </button>
+
+      <span class="mx-1 h-4 w-px bg-slate-700" />
+
+      <button class="rounded-lg bg-slate-800 px-2 py-1 text-xs disabled:opacity-40" :disabled="!board.canUndo.value" @click="board.undo()">
+        Undo
+      </button>
+      <button class="rounded-lg bg-slate-800 px-2 py-1 text-xs disabled:opacity-40" :disabled="!board.canRedo.value" @click="board.redo()">
+        Redo
+      </button>
+
+      <span class="mx-1 h-4 w-px bg-slate-700" />
+
+      <span class="text-xs text-slate-400">{{ Math.round(zoom * 100) }}%</span>
+      <span
+        class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+        :class="board.status.value === 'connected' ? 'bg-emerald-950 text-emerald-300' : 'bg-amber-950 text-amber-300'"
+      >
+        {{ board.status.value }}
+      </span>
+    </div>
+
+    <!-- Canvas Viewport -->
+    <div
+      ref="viewportRef"
+      class="h-full w-full cursor-crosshair"
+      @pointerdown="onCanvasPointerDown"
+      @wheel="onWheel"
+    >
+      <div
+        class="origin-top-left"
+        :style="{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }"
+      >
+        <!-- Connectors SVG Overlay -->
+        <svg class="pointer-events-none overflow-visible" width="1" height="1">
+          <template v-for="obj in visibleObjects" :key="`conn-${obj.id}`">
+            <line
+              v-if="obj.type === 'connector'"
+              v-bind="connectorEndpoints(obj)"
+              stroke="#94a3b8"
+              stroke-width="2.5"
+            />
+          </template>
+        </svg>
+
+        <!-- Canvas Objects -->
+        <template v-for="obj in visibleObjects" :key="obj.id">
+          <div
+            v-if="obj.type !== 'connector'"
+            class="absolute border shadow-sm"
+            :class="[
+              obj.type === 'ellipse' ? 'rounded-full' : 'rounded-lg',
+              obj.type === 'frame' ? 'border-dashed border-sky-400/70' : 'border-slate-900/20',
+              selectedId === obj.id ? 'ring-2 ring-indigo-500' : '',
+            ]"
+            :style="{
+              left: `${obj.x}px`,
+              top: `${obj.y}px`,
+              width: `${obj.w}px`,
+              height: `${obj.h}px`,
+              backgroundColor: obj.fill || '#fef08a',
+              color: obj.type === 'text' ? '#f8fafc' : '#0f172a',
+            }"
+            @pointerdown="(e) => onObjectPointerDown(e, obj)"
+          >
+            <textarea
+              :value="obj.text"
+              class="h-full w-full resize-none bg-transparent p-2 text-sm outline-none"
+              :class="obj.type === 'frame' ? 'text-xs font-semibold text-sky-200' : ''"
+              @pointerdown.stop
+              @input="(e) => board.updateObject(obj.id, { text: (e.target as HTMLTextAreaElement).value })"
+            />
+            <div
+              class="absolute right-0 bottom-0 h-3.5 w-3.5 cursor-nwse-resize rounded-tl bg-indigo-500"
+              @pointerdown="(e) => onResizePointerDown(e, obj)"
+            />
+          </div>
+        </template>
+
+        <!-- Remote Awareness Cursors -->
+        <div
+          v-for="cursor in board.cursors.value"
+          :key="cursor.clientId"
+          class="pointer-events-none fixed z-30 transition-transform duration-75"
+          :style="{
+            transform: `translate(${cursor.x * zoom + pan.x}px, ${cursor.y * zoom + pan.y}px)`,
+          }"
+        >
+          <div class="h-3 w-3 rotate-45 border border-white" :style="{ backgroundColor: cursor.color }" />
+          <div class="mt-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-white shadow" :style="{ backgroundColor: cursor.color }">
+            {{ cursor.name }}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="connectorSourceId" class="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-lg bg-indigo-950 px-3 py-1.5 text-xs text-indigo-200 border border-indigo-700">
+      Click target object to finish connector
+    </div>
+  </div>
+</template>
