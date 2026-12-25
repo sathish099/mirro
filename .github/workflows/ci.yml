@@ -47,3 +47,4 @@ jobs:
       - run: bunx --cwd apps/worker tsc --noEmit
       - run: bun run --cwd apps/server build
       - run: bun run --cwd apps/worker build
+      - run: bun run --cwd apps/web build
