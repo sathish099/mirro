@@ -13,6 +13,7 @@ const emit = defineEmits<{
 }>()
 
 const config = useRuntimeConfig()
+const apiBase = config.public.apiBase
 const board = useBoardYjs({
   boardId: props.boardId,
   token: props.token,
@@ -26,12 +27,31 @@ const viewportSize = reactive({ width: 1280, height: 800 })
 let resizeObserver: ResizeObserver | null = null
 let moveRafId: number | null = null
 let pendingPointer: { clientX: number; clientY: number } | null = null
+let aiPollTimer: ReturnType<typeof setTimeout> | null = null
+
 const pan = reactive({ x: 0, y: 0 })
 const zoom = ref(1)
 const activeTool = ref<'select' | BoardObjectType>('select')
 const selectedId = ref<string | null>(null)
 const editingId = ref<string | null>(null)
 const connectorSourceId = ref<string | null>(null)
+
+// AI Facilitator state
+const aiMenuOpen = ref(false)
+const aiPrompt = ref('')
+const aiJob = ref<{ id: string; type: 'cluster' | 'diagram' | 'summary'; status: string; progress: number } | null>(null)
+const aiError = ref('')
+
+const COLOR_SWATCHES = ['#fef08a', '#bae6fd', '#bbf7d0', '#fbcfe8', '#e2e8f0', '#1e293b'] as const
+const TOOL_ITEMS: Array<{ id: 'select' | BoardObjectType; label: string; glyph: string }> = [
+  { id: 'select', label: 'Select', glyph: '↖' },
+  { id: 'sticky', label: 'Sticky note', glyph: '▤' },
+  { id: 'rect', label: 'Rectangle', glyph: '▭' },
+  { id: 'ellipse', label: 'Ellipse', glyph: '◯' },
+  { id: 'text', label: 'Text', glyph: 'T' },
+  { id: 'connector', label: 'Connector', glyph: '↗' },
+  { id: 'frame', label: 'Frame', glyph: '⌗' },
+]
 
 watch(selectedId, (id) => {
   emit('select', id)
@@ -40,6 +60,21 @@ watch(selectedId, (id) => {
 const canEdit = computed(() => {
   const r = props.role || 'editor'
   return r === 'owner' || r === 'editor'
+})
+
+const selectedObject = computed(() =>
+  selectedId.value ? board.objects.value[selectedId.value] ?? null : null
+)
+
+const selectionBarStyle = computed(() => {
+  const obj = selectedObject.value
+  if (!obj || obj.type === 'connector') return null
+  const left = obj.x * zoom.value + pan.x + (obj.w * zoom.value) / 2
+  const top = obj.y * zoom.value + pan.y - 12
+  return {
+    left: `${Math.max(120, Math.min(viewportSize.width - 120, left))}px`,
+    top: `${Math.max(64, top)}px`,
+  }
 })
 
 type DragState =
@@ -104,6 +139,7 @@ function defaultSize(type: BoardObjectType) {
 }
 
 function onCanvasPointerDown(e: PointerEvent) {
+  aiMenuOpen.value = false
   const world = screenToWorld(e.clientX, e.clientY)
 
   if (!canEdit.value || e.button === 1 || e.shiftKey || activeTool.value === 'select') {
@@ -140,6 +176,7 @@ function startEditing(id: string, e: MouseEvent) {
 
 function onObjectPointerDown(e: PointerEvent, obj: BoardObject) {
   e.stopPropagation()
+  aiMenuOpen.value = false
 
   if (!canEdit.value) {
     selectedId.value = obj.id
@@ -251,6 +288,30 @@ function resetZoom() {
   setZoom(1)
 }
 
+function fitToContent() {
+  const items = objectList.value.filter((o) => o.type !== 'connector')
+  if (items.length === 0) {
+    pan.x = 0
+    pan.y = 0
+    zoom.value = 1
+    return
+  }
+  const minX = Math.min(...items.map((o) => o.x))
+  const minY = Math.min(...items.map((o) => o.y))
+  const maxX = Math.max(...items.map((o) => o.x + o.w))
+  const maxY = Math.max(...items.map((o) => o.y + o.h))
+  const contentW = Math.max(100, maxX - minX)
+  const contentH = Math.max(100, maxY - minY)
+  const pad = 96
+  const nextZoom = Math.min(
+    1.5,
+    Math.max(0.15, Math.min((viewportSize.width - pad * 2) / contentW, (viewportSize.height - pad * 2) / contentH))
+  )
+  zoom.value = Number(nextZoom.toFixed(2))
+  pan.x = Math.round(viewportSize.width / 2 - (minX + contentW / 2) * zoom.value)
+  pan.y = Math.round(viewportSize.height / 2 - (minY + contentH / 2) * zoom.value)
+}
+
 function onWheel(e: WheelEvent) {
   e.preventDefault()
   const factor = e.deltaY < 0 ? 1.1 : 0.9
@@ -272,6 +333,7 @@ function isEditableTarget(el: Element | null): boolean {
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
+    aiMenuOpen.value = false
     connectorSourceId.value = null
     activeTool.value = 'select'
     editingId.value = null
@@ -290,6 +352,92 @@ function onKeyDown(e: KeyboardEvent) {
       board.deleteObject(selectedId.value)
       selectedId.value = null
     }
+  }
+}
+
+function deleteSelected() {
+  if (!canEdit.value || !selectedId.value) return
+  board.deleteObject(selectedId.value)
+  selectedId.value = null
+}
+
+function setSelectedColor(fill: string) {
+  if (!canEdit.value || !selectedId.value) return
+  board.updateObject(selectedId.value, { fill })
+}
+
+function initials(name: string): string {
+  return name
+    .split(/[\s-_]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || '?'
+}
+
+function clearAiPoll() {
+  if (aiPollTimer) {
+    clearTimeout(aiPollTimer)
+    aiPollTimer = null
+  }
+}
+
+async function pollAiJob(jobId: string, type: 'cluster' | 'diagram' | 'summary') {
+  try {
+    const res = await fetch(`${apiBase}/api/boards/${props.boardId}/ai-jobs/${encodeURIComponent(jobId)}`, {
+      headers: { Authorization: `Bearer ${props.token}` },
+    })
+    if (!res.ok) {
+      aiError.value = 'Failed to check AI job status.'
+      return
+    }
+    const data = await res.json()
+    const job = data.job
+    if (!job) return
+    aiJob.value = { id: job.id, type, status: job.status, progress: Number(job.progress ?? 0) }
+    if (job.status === 'queued' || job.status === 'running') {
+      aiPollTimer = setTimeout(() => void pollAiJob(jobId, type), 800)
+    } else if (job.status === 'failed') {
+      aiError.value = 'AI job failed. Please try again.'
+    } else {
+      aiPollTimer = setTimeout(() => {
+        if (aiJob.value?.id === jobId) aiJob.value = null
+      }, 2500)
+    }
+  } catch {
+    aiError.value = 'Network error polling AI job.'
+  }
+}
+
+async function triggerAiJob(type: 'cluster' | 'diagram' | 'summary') {
+  if (!canEdit.value) return
+  clearAiPoll()
+  aiError.value = ''
+  aiJob.value = { id: 'pending', type, status: 'queued', progress: 5 }
+  try {
+    const res = await fetch(`${apiBase}/api/boards/${props.boardId}/ai-jobs`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${props.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        type,
+        ...(aiPrompt.value.trim() ? { prompt: aiPrompt.value.trim() } : {}),
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.jobId) {
+      aiJob.value = null
+      aiError.value = data.error || 'Failed to start AI job.'
+      return
+    }
+    aiJob.value = { id: data.jobId, type, status: data.status || 'queued', progress: Number(data.progress ?? 0) }
+    aiMenuOpen.value = false
+    aiPollTimer = setTimeout(() => void pollAiJob(data.jobId, type), 500)
+  } catch {
+    aiJob.value = null
+    aiError.value = 'Network error starting AI job.'
   }
 }
 
@@ -322,6 +470,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearAiPoll()
   if (moveRafId !== null) {
     cancelAnimationFrame(moveRafId)
     moveRafId = null
@@ -338,41 +487,18 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="relative h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 select-none">
-    <!-- Top Toolbar -->
-    <div role="toolbar" aria-label="Board tools" class="fixed top-3 left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-xl border border-slate-700 bg-slate-900/95 px-3 py-1.5 shadow-xl">
-      <button
-        v-for="tool in (['select', 'sticky', 'rect', 'ellipse', 'text', 'connector', 'frame'] as const)"
-        :key="tool"
-        type="button"
-        :aria-pressed="activeTool === tool"
-        :disabled="!canEdit && tool !== 'select'"
-        class="rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40"
-        :class="activeTool === tool ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
-        @click="activeTool = tool; connectorSourceId = null"
+    <!-- Top-Left Board Header -->
+    <header class="fixed top-3 left-3 z-20 flex items-center gap-2 rounded-xl border border-slate-700/90 bg-slate-900/95 px-3 py-1.5 shadow-xl backdrop-blur">
+      <NuxtLink
+        to="/"
+        title="Back to workspaces"
+        class="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-sm font-semibold tracking-tight text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
       >
-        {{ tool }}
-      </button>
-
-      <span class="mx-1 h-4 w-px bg-slate-700" aria-hidden="true" />
-
-      <button type="button" title="Undo (Ctrl+Z)" class="rounded-lg bg-slate-800 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40" :disabled="!canEdit || !board.canUndo.value" @click="board.undo()">
-        Undo
-      </button>
-      <button type="button" title="Redo (Ctrl+Shift+Z)" class="rounded-lg bg-slate-800 px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40" :disabled="!canEdit || !board.canRedo.value" @click="board.redo()">
-        Redo
-      </button>
-
-      <span v-if="!canEdit" class="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-        {{ props.role === 'commenter' ? 'Comment only' : 'View only' }}
-      </span>
-
-      <span class="mx-1 h-4 w-px bg-slate-700" aria-hidden="true" />
-
-      <div class="flex items-center gap-0.5">
-        <button type="button" aria-label="Zoom out" class="rounded bg-slate-800 px-1.5 py-0.5 text-xs hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="setZoom(zoom - 0.15)">-</button>
-        <button type="button" title="Reset zoom to 100%" aria-label="Reset zoom to 100%" class="min-w-[3rem] rounded px-1 py-0.5 text-center text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="resetZoom">{{ Math.round(zoom * 100) }}%</button>
-        <button type="button" aria-label="Zoom in" class="rounded bg-slate-800 px-1.5 py-0.5 text-xs hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="setZoom(zoom + 0.15)">+</button>
-      </div>
+        <span class="inline-block h-2.5 w-2.5 rounded-sm bg-indigo-500" aria-hidden="true" />
+        Mirro
+      </NuxtLink>
+      <span class="h-4 w-px bg-slate-700" aria-hidden="true" />
+      <span class="hidden text-xs text-slate-400 sm:inline">#{{ props.boardId.slice(0, 8) }}</span>
       <span
         role="status"
         aria-live="polite"
@@ -387,6 +513,172 @@ onBeforeUnmount(() => {
       >
         {{ board.status.value }}
       </span>
+      <span v-if="!canEdit" class="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+        {{ props.role === 'commenter' ? 'Comment only' : 'View only' }}
+      </span>
+    </header>
+
+    <!-- Top-Right Presence Avatars -->
+    <div v-if="board.cursors.value.length > 0" class="fixed top-3 right-3 z-20 flex items-center -space-x-1.5 rounded-xl border border-slate-700/90 bg-slate-900/95 px-2.5 py-1.5 shadow-xl backdrop-blur" aria-label="Active collaborators">
+      <div
+        v-for="cursor in board.cursors.value.slice(0, 6)"
+        :key="`avatar-${cursor.clientId}`"
+        :title="`${cursor.name} (${cursor.role})`"
+        class="flex h-6 w-6 items-center justify-center rounded-full border-2 border-slate-900 text-[10px] font-bold text-white"
+        :style="{ backgroundColor: cursor.color }"
+      >
+        {{ initials(cursor.name) }}
+      </div>
+      <span v-if="board.cursors.value.length > 6" class="pl-2 text-[11px] text-slate-300">
+        +{{ board.cursors.value.length - 6 }}
+      </span>
+    </div>
+
+    <!-- Left Vertical Tool Rail (Miro-style) -->
+    <div
+      role="toolbar"
+      aria-label="Board tools"
+      aria-orientation="vertical"
+      class="fixed top-1/2 left-3 z-20 flex -translate-y-1/2 flex-col items-center gap-1 rounded-xl border border-slate-700/90 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur"
+    >
+      <button
+        v-for="tool in TOOL_ITEMS"
+        :key="tool.id"
+        type="button"
+        :title="tool.label"
+        :aria-label="tool.label"
+        :aria-pressed="activeTool === tool.id"
+        :disabled="!canEdit && tool.id !== 'select'"
+        class="flex h-9 w-9 items-center justify-center rounded-lg text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-35"
+        :class="activeTool === tool.id ? 'bg-indigo-600 text-white shadow' : 'text-slate-300 hover:bg-slate-800'"
+        @click="activeTool = tool.id; connectorSourceId = null"
+      >
+        {{ tool.glyph }}
+      </button>
+
+      <span class="my-1 h-px w-6 bg-slate-700" aria-hidden="true" />
+
+      <button
+        type="button"
+        title="Undo (Ctrl+Z)"
+        aria-label="Undo"
+        :disabled="!canEdit || !board.canUndo.value"
+        class="flex h-8 w-9 items-center justify-center rounded-lg text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-35"
+        @click="board.undo()"
+      >
+        ↶
+      </button>
+      <button
+        type="button"
+        title="Redo (Ctrl+Shift+Z)"
+        aria-label="Redo"
+        :disabled="!canEdit || !board.canRedo.value"
+        class="flex h-8 w-9 items-center justify-center rounded-lg text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-35"
+        @click="board.redo()"
+      >
+        ↷
+      </button>
+
+      <template v-if="canEdit">
+        <span class="my-1 h-px w-6 bg-slate-700" aria-hidden="true" />
+        <button
+          type="button"
+          title="AI Facilitator"
+          aria-label="AI Facilitator"
+          :aria-expanded="aiMenuOpen"
+          class="flex h-9 w-9 items-center justify-center rounded-lg text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
+          :class="aiMenuOpen ? 'bg-violet-600 text-white' : 'bg-violet-950/90 text-violet-200 hover:bg-violet-800/80'"
+          @click="aiMenuOpen = !aiMenuOpen"
+        >
+          AI
+        </button>
+      </template>
+    </div>
+
+    <!-- AI Facilitator Popover -->
+    <div
+      v-if="canEdit && aiMenuOpen"
+      class="fixed bottom-20 left-16 z-30 w-64 space-y-2 rounded-xl border border-violet-700/70 bg-slate-900/95 p-3 shadow-2xl backdrop-blur"
+    >
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold text-violet-200">AI Facilitator</span>
+        <button type="button" aria-label="Close AI menu" class="text-xs text-slate-400 hover:text-white" @click="aiMenuOpen = false">&times;</button>
+      </div>
+      <input
+        v-model="aiPrompt"
+        type="text"
+        aria-label="AI prompt"
+        placeholder="Optional prompt (e.g. URL shortener)"
+        class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+      />
+      <div class="grid gap-1.5 text-xs">
+        <button type="button" class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-left hover:bg-violet-700/60" @click="triggerAiJob('cluster')">
+          Cluster stickies
+        </button>
+        <button type="button" class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-left hover:bg-violet-700/60" @click="triggerAiJob('diagram')">
+          Generate diagram
+        </button>
+        <button type="button" class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-left hover:bg-violet-700/60" @click="triggerAiJob('summary')">
+          Summarize board
+        </button>
+      </div>
+    </div>
+
+    <!-- AI Progress Toast -->
+    <div
+      v-if="aiJob || aiError"
+      role="status"
+      aria-live="polite"
+      class="fixed bottom-16 left-1/2 z-30 w-72 -translate-x-1/2 rounded-xl border bg-slate-900/95 px-3 py-2 text-xs shadow-2xl backdrop-blur"
+      :class="aiError ? 'border-rose-700 text-rose-300' : 'border-violet-700/70 text-violet-100'"
+    >
+      <template v-if="aiError">{{ aiError }}</template>
+      <template v-else-if="aiJob">
+        <div class="flex items-center justify-between">
+          <span class="font-medium capitalize">AI {{ aiJob.type }} — {{ aiJob.status }}</span>
+          <span>{{ aiJob.progress }}%</span>
+        </div>
+        <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div class="h-full rounded-full bg-violet-500 transition-all duration-300" :style="{ width: `${aiJob.progress}%` }" />
+        </div>
+      </template>
+    </div>
+
+    <!-- Contextual Selection Bar (Color Swatches + Delete) -->
+    <div
+      v-if="canEdit && selectedObject && selectionBarStyle"
+      class="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/95 px-2.5 py-1.5 shadow-xl backdrop-blur"
+      :style="selectionBarStyle"
+      @pointerdown.stop
+    >
+      <button
+        v-for="color in COLOR_SWATCHES"
+        :key="color"
+        type="button"
+        :aria-label="`Set color ${color}`"
+        class="h-4 w-4 rounded-full border border-white/40 transition hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        :style="{ backgroundColor: color }"
+        @click="setSelectedColor(color)"
+      />
+      <span class="mx-0.5 h-4 w-px bg-slate-700" aria-hidden="true" />
+      <button
+        type="button"
+        aria-label="Delete selected object"
+        title="Delete (Backspace)"
+        class="rounded px-1.5 py-0.5 text-[11px] font-medium text-rose-300 hover:bg-rose-950/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+        @click="deleteSelected"
+      >
+        Delete
+      </button>
+    </div>
+
+    <!-- Bottom-Left Zoom Pill -->
+    <div class="fixed bottom-3 left-3 z-20 flex items-center gap-0.5 rounded-xl border border-slate-700/90 bg-slate-900/95 px-1.5 py-1 shadow-xl backdrop-blur">
+      <button type="button" aria-label="Zoom out" class="rounded-lg px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="setZoom(zoom - 0.15)">-</button>
+      <button type="button" title="Reset zoom to 100%" aria-label="Reset zoom to 100%" class="min-w-[3rem] rounded-lg px-1.5 py-1 text-center text-xs text-slate-200 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="resetZoom">{{ Math.round(zoom * 100) }}%</button>
+      <button type="button" aria-label="Zoom in" class="rounded-lg px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="setZoom(zoom + 0.15)">+</button>
+      <span class="mx-0.5 h-4 w-px bg-slate-700" aria-hidden="true" />
+      <button type="button" title="Fit to content" aria-label="Fit to content" class="rounded-lg px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="fitToContent">Fit</button>
     </div>
 
     <!-- Canvas Viewport -->
@@ -422,7 +714,7 @@ onBeforeUnmount(() => {
         <template v-for="obj in visibleObjects" :key="obj.id">
           <div
             v-if="obj.type !== 'connector'"
-            class="absolute border shadow-sm"
+            class="absolute border shadow-md"
             :class="[
               obj.type === 'ellipse' ? 'rounded-full' : 'rounded-lg',
               obj.type === 'frame' ? 'z-0 border-dashed border-sky-400/70' : 'z-10 border-slate-900/20',
@@ -434,7 +726,7 @@ onBeforeUnmount(() => {
               width: `${obj.w}px`,
               height: `${obj.h}px`,
               backgroundColor: obj.fill || '#fef08a',
-              color: obj.type === 'text' ? '#f8fafc' : '#0f172a',
+              color: obj.type === 'text' || obj.fill === '#1e293b' ? '#f8fafc' : '#0f172a',
             }"
             @pointerdown="(e) => onObjectPointerDown(e, obj)"
             @dblclick.stop="(e) => startEditing(obj.id, e)"
@@ -461,7 +753,6 @@ onBeforeUnmount(() => {
             />
           </div>
         </template>
-
       </div>
 
       <!-- Remote Awareness Cursors (screen-space, outside transformed canvas) -->
@@ -482,7 +773,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-if="connectorSourceId" class="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-lg bg-indigo-950 px-3 py-1.5 text-xs text-indigo-200 border border-indigo-700">
+    <div v-if="connectorSourceId" class="fixed bottom-4 left-1/2 z-20 -translate-x-1/2 rounded-lg border border-indigo-700 bg-indigo-950 px-3 py-1.5 text-xs text-indigo-200">
       Click target object to finish connector
     </div>
   </div>
