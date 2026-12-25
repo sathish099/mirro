@@ -18,10 +18,9 @@ import { getOrLoadDoc } from './yjsStore';
 import { evalRouter } from './routes/eval';
 import { collabRouter } from './routes/collab';
 import { aiRouter } from './routes/ai';
-import type { AuthClaims, BoardRole } from './middleware/auth';
+import { JWT_SECRET, type AuthClaims, type BoardRole } from './middleware/auth';
 
 const PORT = Number(process.env.PORT || 4000);
-const JWT_SECRET = process.env.JWT_SECRET || 'change-me-in-prod';
 
 const MSG_SYNC = 0;
 const MSG_AWARENESS = 1;

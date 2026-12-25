@@ -6,10 +6,25 @@ import { requireAuth, requireRole, signBoardToken, type BoardRole } from '../mid
 
 export const collabRouter = Router();
 
-const PASSWORD_SALT = process.env.AUTH_SALT || 'mirro-dev-salt';
+const LEGACY_PASSWORD_SALT = process.env.AUTH_SALT || 'mirro-dev-salt';
 
 function hashPassword(password: string): string {
-  return crypto.scryptSync(password, PASSWORD_SALT, 64).toString('hex');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password: string, storedHash: string): boolean {
+  if (storedHash.includes(':')) {
+    const [salt, hex] = storedHash.split(':', 2);
+    if (!salt || !hex) return false;
+    const candidate = crypto.scryptSync(password, salt, 64);
+    const stored = Buffer.from(hex, 'hex');
+    return candidate.length === stored.length && crypto.timingSafeEqual(candidate, stored);
+  }
+  const candidate = crypto.scryptSync(password, LEGACY_PASSWORD_SALT, 64);
+  const stored = Buffer.from(storedHash, 'hex');
+  return candidate.length === stored.length && crypto.timingSafeEqual(candidate, stored);
 }
 
 async function ensureCollabTables(): Promise<void> {
@@ -99,9 +114,7 @@ collabRouter.post('/auth/login', async (req, res) => {
   }
 
   const user = result.rows[0];
-  const candidate = Buffer.from(hashPassword(String(password)), 'hex');
-  const stored = Buffer.from(String(user.password_hash), 'hex');
-  if (candidate.length !== stored.length || !crypto.timingSafeEqual(candidate, stored)) {
+  if (!verifyPassword(String(password), String(user.password_hash))) {
     res.status(401).json({ error: 'Invalid credentials' });
     return;
   }
