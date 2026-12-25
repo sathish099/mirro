@@ -14,7 +14,7 @@ import {
   removeAwarenessStates,
 } from 'y-protocols/awareness';
 import { initDb } from './db';
-import { getOrLoadDoc } from './yjsStore';
+import { getOrLoadDoc, evictDoc } from './yjsStore';
 import { createRedisClient } from './redisConfig';
 import { evalRouter } from './routes/eval';
 import { collabRouter } from './routes/collab';
@@ -42,6 +42,8 @@ interface BoardRoom {
 }
 
 const rooms = new Map<string, BoardRoom>();
+const evictionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const ROOM_EVICT_GRACE_MS = 60_000;
 
 function canWriteBoard(role: BoardRole): boolean {
   return role === 'owner' || role === 'editor';
@@ -68,6 +70,12 @@ function broadcastBinary(room: BoardRoom, data: Uint8Array, exclude?: WebSocket)
 }
 
 async function getOrCreateRoom(boardId: string): Promise<BoardRoom> {
+  const pendingEvict = evictionTimers.get(boardId);
+  if (pendingEvict) {
+    clearTimeout(pendingEvict);
+    evictionTimers.delete(boardId);
+  }
+
   const existing = rooms.get(boardId);
   if (existing) return existing;
 
@@ -275,6 +283,13 @@ async function main() {
         room.doc.off('update', room.docObserver);
         room.awareness.destroy();
         rooms.delete(boardId);
+        const timer = setTimeout(() => {
+          evictionTimers.delete(boardId);
+          if (!rooms.has(boardId)) {
+            void evictDoc(boardId);
+          }
+        }, ROOM_EVICT_GRACE_MS);
+        evictionTimers.set(boardId, timer);
       }
     });
   }
