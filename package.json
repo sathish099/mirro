@@ -1,0 +1,28 @@
+{
+  "name": "mirro",
+  "private": true,
+  "workspaces": [
+    "apps/server",
+    "apps/worker",
+    "apps/web"
+  ],
+  "scripts": {
+    "infra:up": "docker compose -f infra/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "dev:server": "bun --filter @mirro/server dev",
+    "dev:worker": "bun --cwd apps/worker run dev",
+    "dev:web": "bun --cwd apps/web run dev",
+    "harness": "bash scripts/harness-check.sh",
+    "test:e2e": "bunx playwright test"
+  },
+  "overrides": {
+    "ioredis": "5.4.2"
+  },
+  "resolutions": {
+    "ioredis": "5.4.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "typescript": "^5.7.2"
+  }
+}
