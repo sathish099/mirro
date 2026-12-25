@@ -2,7 +2,9 @@ import * as Y from 'yjs';
 import { pool } from './db';
 
 const docs = new Map<string, Y.Doc>();
+const loadingDocs = new Map<string, Promise<Y.Doc>>();
 const updateCounts = new Map<string, number>();
+const persistQueues = new Map<string, Promise<void>>();
 const compactionLocks = new Map<string, Promise<void>>();
 const SNAPSHOT_EVERY = 50;
 
@@ -24,57 +26,73 @@ export async function getOrLoadDoc(boardId: string): Promise<Y.Doc> {
   const existing = docs.get(boardId);
   if (existing) return existing;
 
-  const doc = new Y.Doc();
-  doc.getMap<Y.Map<any>>('objects');
+  const inflight = loadingDocs.get(boardId);
+  if (inflight) return inflight;
 
-  const snapRes = await pool.query(
-    `SELECT snapshot_data, last_update_id
-     FROM board_snapshots
-     WHERE board_id = $1
-     ORDER BY id DESC LIMIT 1`,
-    [boardId]
-  );
+  const loadPromise = (async () => {
+    const doc = new Y.Doc();
+    doc.getMap<Y.Map<any>>('objects');
 
-  let lastUpdateId = 0;
-  if (snapRes.rows.length > 0) {
-    Y.applyUpdate(doc, snapRes.rows[0].snapshot_data);
-    lastUpdateId = Number(snapRes.rows[0].last_update_id);
-  }
+    const snapRes = await pool.query(
+      `SELECT snapshot_data, last_update_id
+       FROM board_snapshots
+       WHERE board_id = $1
+       ORDER BY id DESC LIMIT 1`,
+      [boardId]
+    );
 
-  const updRes = await pool.query(
-    `SELECT id, update_data
-     FROM board_updates
-     WHERE board_id = $1 AND id > $2
-     ORDER BY id ASC`,
-    [boardId, lastUpdateId]
-  );
-  for (const row of updRes.rows) {
-    Y.applyUpdate(doc, row.update_data);
-    lastUpdateId = Number(row.id);
-  }
+    let lastUpdateId = 0;
+    if (snapRes.rows.length > 0) {
+      Y.applyUpdate(doc, snapRes.rows[0].snapshot_data);
+      lastUpdateId = Number(snapRes.rows[0].last_update_id);
+    }
 
-  doc.on('update', (update: Uint8Array) => {
-    if (!update.byteLength) return;
-    void (async () => {
-      const res = await pool.query(
-        `INSERT INTO board_updates (board_id, update_data)
-         VALUES ($1, $2)
-         RETURNING id`,
-        [boardId, Buffer.from(update)]
-      );
-      const latestId = Number(res.rows[0].id);
-      const count = (updateCounts.get(boardId) ?? 0) + 1;
-      updateCounts.set(boardId, count);
+    const updRes = await pool.query(
+      `SELECT id, update_data
+       FROM board_updates
+       WHERE board_id = $1 AND id > $2
+       ORDER BY id ASC`,
+      [boardId, lastUpdateId]
+    );
+    for (const row of updRes.rows) {
+      Y.applyUpdate(doc, row.update_data);
+      lastUpdateId = Number(row.id);
+    }
 
-      if (count >= SNAPSHOT_EVERY) {
-        updateCounts.set(boardId, 0);
-        await compactSnapshot(boardId, doc, latestId);
-      }
-    })();
+    doc.on('update', (update: Uint8Array, origin: unknown) => {
+      if (!update.byteLength || origin === 'ai-worker-pubsub') return;
+      const prev = persistQueues.get(boardId) ?? Promise.resolve();
+      const next = prev
+        .then(async () => {
+          const res = await pool.query(
+            `INSERT INTO board_updates (board_id, update_data)
+             VALUES ($1, $2)
+             RETURNING id`,
+            [boardId, Buffer.from(update)]
+          );
+          const latestId = Number(res.rows[0].id);
+          const count = (updateCounts.get(boardId) ?? 0) + 1;
+          updateCounts.set(boardId, count);
+
+          if (count >= SNAPSHOT_EVERY) {
+            updateCounts.set(boardId, 0);
+            await compactSnapshot(boardId, doc, latestId);
+          }
+        })
+        .catch((err) => {
+          console.error(`[yjsStore] failed to persist update for board=${boardId}:`, err);
+        });
+      persistQueues.set(boardId, next);
+    });
+
+    docs.set(boardId, doc);
+    return doc;
+  })().finally(() => {
+    loadingDocs.delete(boardId);
   });
 
-  docs.set(boardId, doc);
-  return doc;
+  loadingDocs.set(boardId, loadPromise);
+  return loadPromise;
 }
 
 export async function saveNamedVersion(boardId: string, label: string): Promise<number> {

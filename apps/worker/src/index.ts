@@ -27,8 +27,10 @@ const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
 const DATABASE_URL = process.env.DATABASE_URL || 'postgresql://mirro:mirro@localhost:5432/mirro';
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
 const LLM_MODEL = process.env.LLM_MODEL || 'gemini-2.5-flash';
+const AI_UPDATE_CHANNEL = 'mirro:board-updates';
 
 const connection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
+const publisher = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
 const pool = new Pool({ connectionString: DATABASE_URL });
 
 async function setJobProgress(jobId: string, status: string, progress: number): Promise<void> {
@@ -222,6 +224,10 @@ const worker = new Worker<AiJobPayload>(
       await pool.query(
         `INSERT INTO board_updates (board_id, update_data) VALUES ($1, $2)`,
         [boardId, Buffer.from(delta)]
+      );
+      await publisher.publish(
+        AI_UPDATE_CHANNEL,
+        JSON.stringify({ boardId, update: Buffer.from(delta).toString('base64') })
       );
     }
 

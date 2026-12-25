@@ -2,14 +2,29 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import { pool } from '../db';
 import { saveNamedVersion, restoreVersion } from '../yjsStore';
-import { requireAuth, requireRole, signBoardToken, type BoardRole } from '../middleware/auth';
+import { requireAuth, requireUserAuth, requireRole, signBoardToken, signUserToken, type BoardRole } from '../middleware/auth';
 
 export const collabRouter = Router();
 
-const PASSWORD_SALT = process.env.AUTH_SALT || 'mirro-dev-salt';
+const LEGACY_PASSWORD_SALT = process.env.AUTH_SALT || 'mirro-dev-salt';
 
 function hashPassword(password: string): string {
-  return crypto.scryptSync(password, PASSWORD_SALT, 64).toString('hex');
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password: string, storedHash: string): boolean {
+  if (storedHash.includes(':')) {
+    const [salt, hex] = storedHash.split(':', 2);
+    if (!salt || !hex) return false;
+    const candidate = crypto.scryptSync(password, salt, 64);
+    const stored = Buffer.from(hex, 'hex');
+    return candidate.length === stored.length && crypto.timingSafeEqual(candidate, stored);
+  }
+  const candidate = crypto.scryptSync(password, LEGACY_PASSWORD_SALT, 64);
+  const stored = Buffer.from(storedHash, 'hex');
+  return candidate.length === stored.length && crypto.timingSafeEqual(candidate, stored);
 }
 
 async function ensureCollabTables(): Promise<void> {
@@ -76,7 +91,11 @@ collabRouter.post('/auth/register', async (req, res) => {
       `INSERT INTO workspaces (id, name, owner_id) VALUES ($1, $2, $3)`,
       [workspaceId, `${normalizedUsername}'s Workspace`, userId]
     );
-    res.status(201).json({ user: { id: userId, email: normalizedEmail, username: normalizedUsername }, workspaceId });
+    res.status(201).json({
+      user: { id: userId, email: normalizedEmail, username: normalizedUsername },
+      workspaceId,
+      sessionToken: signUserToken(userId),
+    });
   } catch {
     res.status(409).json({ error: 'Email or username already exists' });
   }
@@ -99,9 +118,7 @@ collabRouter.post('/auth/login', async (req, res) => {
   }
 
   const user = result.rows[0];
-  const candidate = Buffer.from(hashPassword(String(password)), 'hex');
-  const stored = Buffer.from(String(user.password_hash), 'hex');
-  if (candidate.length !== stored.length || !crypto.timingSafeEqual(candidate, stored)) {
+  if (!verifyPassword(String(password), String(user.password_hash))) {
     res.status(401).json({ error: 'Invalid credentials' });
     return;
   }
@@ -114,15 +131,12 @@ collabRouter.post('/auth/login', async (req, res) => {
   res.json({
     user: { id: user.id, email: user.email, username: user.username },
     workspaces: wsRes.rows,
+    sessionToken: signUserToken(String(user.id)),
   });
 });
 
-collabRouter.get('/workspaces', async (req, res) => {
-  const userId = String(req.query.userId || '');
-  if (!userId) {
-    res.status(400).json({ error: 'userId is required' });
-    return;
-  }
+collabRouter.get('/workspaces', requireUserAuth, async (req, res) => {
+  const userId = req.auth!.userId;
 
   const wsRes = await pool.query(
     `SELECT id, name, created_at FROM workspaces WHERE owner_id = $1 ORDER BY created_at DESC`,
@@ -141,10 +155,20 @@ collabRouter.get('/workspaces', async (req, res) => {
   res.json({ workspaces: wsRes.rows, boards: boardsRes.rows });
 });
 
-collabRouter.post('/workspaces/:workspaceId/boards', async (req, res) => {
-  const { title, ownerId } = req.body ?? {};
-  if (!title || !ownerId) {
-    res.status(400).json({ error: 'title and ownerId are required' });
+collabRouter.post('/workspaces/:workspaceId/boards', requireUserAuth, async (req, res) => {
+  const { title } = req.body ?? {};
+  const ownerId = req.auth!.userId;
+  if (!title || !String(title).trim()) {
+    res.status(400).json({ error: 'title is required' });
+    return;
+  }
+
+  const wsCheck = await pool.query(
+    `SELECT owner_id FROM workspaces WHERE id = $1`,
+    [req.params.workspaceId]
+  );
+  if (wsCheck.rows.length === 0 || String(wsCheck.rows[0].owner_id) !== ownerId) {
+    res.status(403).json({ error: 'Forbidden for workspace' });
     return;
   }
 
@@ -158,22 +182,22 @@ collabRouter.post('/workspaces/:workspaceId/boards', async (req, res) => {
     [boardId, ownerId]
   );
 
-  const token = signBoardToken({ userId: String(ownerId), boardId, role: 'owner' });
+  const token = signBoardToken({ userId: ownerId, boardId, role: 'owner' });
   res.status(201).json({ boardId, title: String(title).trim(), token });
 });
 
-collabRouter.post('/boards/:boardId/token', async (req, res) => {
-  const { userId, role = 'editor' } = req.body ?? {};
-  if (!userId) {
-    res.status(400).json({ error: 'userId is required' });
-    return;
-  }
+collabRouter.post('/boards/:boardId/token', requireUserAuth, async (req, res) => {
+  const userId = req.auth!.userId;
   const memberRes = await pool.query(
     `SELECT role FROM board_members WHERE board_id = $1 AND user_id = $2`,
     [req.params.boardId, userId]
   );
-  const effectiveRole = (memberRes.rows[0]?.role || role) as BoardRole;
-  const token = signBoardToken({ userId: String(userId), boardId: req.params.boardId, role: effectiveRole });
+  if (memberRes.rows.length === 0) {
+    res.status(403).json({ error: 'Not a member of this board' });
+    return;
+  }
+  const effectiveRole = memberRes.rows[0].role as BoardRole;
+  const token = signBoardToken({ userId, boardId: req.params.boardId, role: effectiveRole });
   res.json({ token, role: effectiveRole });
 });
 
@@ -261,25 +285,21 @@ collabRouter.post('/boards/:boardId/comments', requireAuth, requireRole('owner',
   res.status(201).json({ id: commentId, mentions });
 });
 
-collabRouter.get('/notifications', async (req, res) => {
-  const userId = String(req.query.userId || '');
-  if (!userId) {
-    res.status(400).json({ error: 'userId is required' });
-    return;
-  }
+collabRouter.get('/notifications', requireUserAuth, async (req, res) => {
+  const userId = req.auth!.userId;
   const rows = await pool.query(
     `SELECT n.id, n.board_id, n.comment_id, n.read_at, c.body
      FROM notifications n
      LEFT JOIN comments c ON c.id = n.comment_id
      WHERE n.user_id = $1
-     ORDER BY n.id DESC LIMIT 50`,
+     ORDER BY n.created_at DESC LIMIT 50`,
     [userId]
   );
   res.json({ notifications: rows.rows });
 });
 
-collabRouter.post('/notifications/:id/read', async (req, res) => {
-  await pool.query(`UPDATE notifications SET read_at = NOW() WHERE id = $1`, [req.params.id]);
+collabRouter.post('/notifications/:id/read', requireUserAuth, async (req, res) => {
+  await pool.query(`UPDATE notifications SET read_at = NOW() WHERE id = $1 AND user_id = $2`, [req.params.id, req.auth!.userId]);
   res.json({ ok: true });
 });
 

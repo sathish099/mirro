@@ -95,11 +95,25 @@ evalRouter.patch('/boards/:boardId/objects/:id', requireAuth, requireRole('owner
     return;
   }
 
+  const allowedTypes = new Set(['sticky', 'rect', 'ellipse', 'text', 'connector', 'frame']);
+  const numericFields = ['x', 'y', 'w', 'h'] as const;
+  const body = req.body ?? {};
+  if ('type' in body && !allowedTypes.has(body.type)) {
+    res.status(400).json({ error: 'Invalid object type' });
+    return;
+  }
+  for (const field of numericFields) {
+    if (field in body && (typeof body[field] !== 'number' || !Number.isFinite(body[field]))) {
+      res.status(400).json({ error: `Field ${field} must be a finite number` });
+      return;
+    }
+  }
+
   const allowedFields = ['type', 'x', 'y', 'w', 'h', 'text'] as const;
   doc.transact(() => {
     for (const field of allowedFields) {
-      if (field in (req.body ?? {})) {
-        existing.set(field, req.body[field]);
+      if (field in body) {
+        existing.set(field, field === 'text' ? String(body[field]) : body[field]);
       }
     }
   }, 'eval-api');
