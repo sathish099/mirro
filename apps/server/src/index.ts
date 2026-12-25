@@ -259,10 +259,12 @@ async function main() {
 
       if (msgType === MSG_AWARENESS) {
         const update = decoding.readVarUint8Array(decoder);
-        applyAwarenessUpdate(room.awareness, update, 'ws-awareness');
         const beforeIds = new Set(room.awareness.getStates().keys());
-        for (const id of beforeIds) {
-          client.clientIds.add(id);
+        applyAwarenessUpdate(room.awareness, update, 'ws-awareness');
+        for (const id of room.awareness.getStates().keys()) {
+          if (!beforeIds.has(id)) {
+            client.clientIds.add(id);
+          }
         }
         const outEncoder = encoding.createEncoder();
         encoding.writeVarUint(outEncoder, MSG_AWARENESS);
