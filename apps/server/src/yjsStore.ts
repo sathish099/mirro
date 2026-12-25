@@ -6,6 +6,7 @@ const loadingDocs = new Map<string, Promise<Y.Doc>>();
 const updateCounts = new Map<string, number>();
 const persistQueues = new Map<string, Promise<void>>();
 const compactionLocks = new Map<string, Promise<void>>();
+const persistListeners = new Map<string, (update: Uint8Array, origin: unknown) => void>();
 const SNAPSHOT_EVERY = 50;
 
 async function compactSnapshot(boardId: string, doc: Y.Doc, lastUpdateId: number): Promise<void> {
@@ -59,7 +60,7 @@ export async function getOrLoadDoc(boardId: string): Promise<Y.Doc> {
       lastUpdateId = Number(row.id);
     }
 
-    doc.on('update', (update: Uint8Array, origin: unknown) => {
+    const persistListener = (update: Uint8Array, origin: unknown) => {
       if (!update.byteLength || origin === 'ai-worker-pubsub') return;
       const prev = persistQueues.get(boardId) ?? Promise.resolve();
       const next = prev
@@ -83,8 +84,10 @@ export async function getOrLoadDoc(boardId: string): Promise<Y.Doc> {
           console.error(`[yjsStore] failed to persist update for board=${boardId}:`, err);
         });
       persistQueues.set(boardId, next);
-    });
+    };
 
+    doc.on('update', persistListener);
+    persistListeners.set(boardId, persistListener);
     docs.set(boardId, doc);
     return doc;
   })().finally(() => {
@@ -93,6 +96,28 @@ export async function getOrLoadDoc(boardId: string): Promise<Y.Doc> {
 
   loadingDocs.set(boardId, loadPromise);
   return loadPromise;
+}
+
+export async function evictDoc(boardId: string): Promise<void> {
+  const doc = docs.get(boardId);
+  if (!doc) return;
+
+  const pendingPersist = persistQueues.get(boardId);
+  if (pendingPersist) await pendingPersist.catch(() => {});
+  const pendingCompact = compactionLocks.get(boardId);
+  if (pendingCompact) await pendingCompact.catch(() => {});
+
+  const listener = persistListeners.get(boardId);
+  if (listener) {
+    doc.off('update', listener);
+    persistListeners.delete(boardId);
+  }
+
+  docs.delete(boardId);
+  updateCounts.delete(boardId);
+  persistQueues.delete(boardId);
+  compactionLocks.delete(boardId);
+  doc.destroy();
 }
 
 export async function saveNamedVersion(boardId: string, label: string): Promise<number> {
@@ -130,6 +155,9 @@ export async function restoreVersion(boardId: string, versionId: number, origin 
       if (!dstMap) {
         dstMap = new Y.Map<any>();
         liveObjects.set(key, dstMap);
+      }
+      for (const field of Array.from(dstMap.keys())) {
+        if (!srcMap.has(field)) dstMap.delete(field);
       }
       srcMap.forEach((val, field) => {
         dstMap!.set(field, val);

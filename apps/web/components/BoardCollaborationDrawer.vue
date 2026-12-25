@@ -9,6 +9,7 @@ const props = defineProps<{
 const config = useRuntimeConfig()
 const apiBase = config.public.apiBase
 const activeTab = ref<'comments' | 'versions' | 'share'>('comments')
+const isOpen = ref(true)
 
 const comments = ref<Array<{ id: string; body: string; author_username?: string; object_id?: string | null; created_at: string }>>([])
 const commentBody = ref('')
@@ -21,6 +22,23 @@ const shareRole = ref<'editor' | 'commenter' | 'viewer'>('viewer')
 const shareUrl = ref('')
 const statusMessage = ref('')
 const errorMessage = ref('')
+const isSubmitting = ref(false)
+
+function formatDate(iso?: string) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString()
+}
+
+async function copyShareUrl() {
+  if (!shareUrl.value) return
+  try {
+    await navigator.clipboard.writeText(shareUrl.value)
+    statusMessage.value = 'Share link copied'
+  } catch {
+    errorMessage.value = 'Could not copy link to clipboard.'
+  }
+}
 
 const authHeaders = computed(() => ({
   Authorization: `Bearer ${props.token}`,
@@ -111,8 +129,10 @@ async function createVersion() {
 }
 
 async function restoreSnapshot(versionId: number) {
+  if (!window.confirm(`Restore version #${versionId}? Current board state will be replaced.`)) return
   errorMessage.value = ''
   statusMessage.value = ''
+  isSubmitting.value = true
   try {
     const res = await fetch(`${apiBase}/api/boards/${props.boardId}/versions/${versionId}/restore`, {
       method: 'POST',
@@ -126,6 +146,8 @@ async function restoreSnapshot(versionId: number) {
     statusMessage.value = `Restored version #${versionId}`
   } catch {
     errorMessage.value = 'Network error restoring snapshot.'
+  } finally {
+    isSubmitting.value = false
   }
 }
 
@@ -143,7 +165,8 @@ async function generateShareLink() {
       errorMessage.value = data.error || 'Failed to create share link.'
       return
     }
-    shareUrl.value = `${window.location.origin}/?share=${data.shareToken}`
+    const origin = import.meta.client ? window.location.origin : ''
+    shareUrl.value = `${origin}/?share=${data.shareToken}`
     statusMessage.value = 'Share link ready'
   } catch {
     errorMessage.value = 'Network error creating share link.'
@@ -151,17 +174,40 @@ async function generateShareLink() {
 }
 
 onMounted(() => {
+  if (import.meta.client && window.innerWidth < 768) {
+    isOpen.value = false
+  }
   void loadComments()
   void loadVersions()
 })
 </script>
 
 <template>
-  <aside class="fixed top-16 right-3 z-30 flex max-h-[82vh] w-80 flex-col rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-slate-100 shadow-2xl">
-    <div class="mb-2 flex gap-1 rounded-lg bg-slate-950 p-1 text-xs">
-      <button class="flex-1 rounded py-1" :class="activeTab === 'comments' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'comments'">Comments</button>
-      <button class="flex-1 rounded py-1" :class="activeTab === 'versions' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'versions'">History</button>
-      <button class="flex-1 rounded py-1" :class="activeTab === 'share' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'share'">Share</button>
+  <button
+    v-if="!isOpen"
+    type="button"
+    aria-label="Open collaboration drawer"
+    class="fixed top-16 right-3 z-30 rounded-lg border border-slate-700 bg-slate-900/95 px-3 py-1.5 text-xs font-medium text-slate-100 shadow-lg hover:bg-slate-800"
+    @click="isOpen = true"
+  >
+    Panel
+  </button>
+
+  <aside v-else class="fixed top-16 right-3 z-30 flex max-h-[82vh] w-[min(20rem,calc(100vw-1.5rem))] flex-col rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-slate-100 shadow-2xl">
+    <div class="mb-2 flex items-center gap-1">
+      <div role="tablist" aria-label="Collaboration panel tabs" class="flex flex-1 gap-1 rounded-lg bg-slate-950 p-1 text-xs">
+        <button type="button" role="tab" :aria-selected="activeTab === 'comments'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'comments' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'comments'">Comments</button>
+        <button type="button" role="tab" :aria-selected="activeTab === 'versions'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'versions' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'versions'">History</button>
+        <button type="button" role="tab" :aria-selected="activeTab === 'share'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'share' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'share'">Share</button>
+      </div>
+      <button
+        type="button"
+        aria-label="Collapse collaboration drawer"
+        class="rounded-lg bg-slate-800 px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
+        @click="isOpen = false"
+      >
+        &times;
+      </button>
     </div>
 
     <p v-if="errorMessage" role="alert" class="mb-2 rounded bg-rose-950/80 px-2 py-1 text-[11px] text-rose-300">
@@ -176,8 +222,9 @@ onMounted(() => {
         <textarea
           v-model="commentBody"
           rows="2"
+          aria-label="Comment text"
           placeholder="Add comment or @mention..."
-          class="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs outline-none focus:border-indigo-500"
+          class="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs outline-none focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500"
         />
         <div class="flex items-center justify-between text-[11px] text-slate-400">
           <label class="flex items-center gap-1">
@@ -189,10 +236,13 @@ onMounted(() => {
       </form>
 
       <div class="flex-1 space-y-1.5 overflow-y-auto pr-1">
+        <p v-if="comments.length === 0" class="rounded-lg border border-dashed border-slate-800 p-3 text-center text-[11px] text-slate-400">
+          No comments yet.
+        </p>
         <div v-for="c in comments" :key="c.id" class="rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-xs">
-          <div class="flex justify-between text-[10px] text-slate-400">
+          <div class="flex justify-between gap-2 text-[10px] text-slate-400">
             <span>@{{ c.author_username || 'member' }}</span>
-            <span v-if="c.object_id">pinned</span>
+            <span>{{ c.object_id ? 'pinned · ' : '' }}{{ formatDate(c.created_at) }}</span>
           </div>
           <p class="mt-1 text-slate-200">{{ c.body }}</p>
         </div>
@@ -203,18 +253,22 @@ onMounted(() => {
       <div v-if="canWrite" class="flex gap-1.5">
         <input
           v-model="versionLabel"
+          aria-label="Milestone label"
           placeholder="Milestone label..."
-          class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs outline-none"
+          class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         />
         <button class="rounded bg-indigo-600 px-2.5 py-1 text-xs text-white" @click="createVersion">Save</button>
       </div>
       <div class="flex-1 space-y-1.5 overflow-y-auto pr-1">
+        <p v-if="versions.length === 0" class="rounded-lg border border-dashed border-slate-800 p-3 text-center text-[11px] text-slate-400">
+          No snapshots saved yet.
+        </p>
         <div v-for="v in versions" :key="v.id" class="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-xs">
           <div>
             <div class="font-medium text-slate-200">{{ v.label }}</div>
-            <div class="text-[10px] text-slate-400">#{{ v.id }}</div>
+            <div class="text-[10px] text-slate-400">#{{ v.id }} · {{ formatDate(v.created_at) }}</div>
           </div>
-          <button v-if="canWrite" class="rounded bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700" @click="restoreSnapshot(v.id)">
+          <button v-if="canWrite" :disabled="isSubmitting" class="rounded bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700 disabled:opacity-40" @click="restoreSnapshot(v.id)">
             Restore
           </button>
         </div>
@@ -224,7 +278,7 @@ onMounted(() => {
     <div v-else class="space-y-2 text-xs">
       <p class="text-slate-400">Create a role-scoped invite link for this board.</p>
       <div class="flex gap-1.5">
-        <select v-model="shareRole" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5">
+        <select v-model="shareRole" aria-label="Share link role" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
           <option value="viewer">Viewer</option>
           <option value="commenter">Commenter</option>
           <option value="editor">Editor</option>
@@ -233,7 +287,13 @@ onMounted(() => {
           Create
         </button>
       </div>
-      <input v-if="shareUrl" :value="shareUrl" readonly class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-indigo-300" />
+      <p v-if="role !== 'owner'" class="text-[11px] text-amber-300">Only the board owner can create share links.</p>
+      <div v-if="shareUrl" class="flex gap-1.5">
+        <input :value="shareUrl" readonly aria-label="Share link URL" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-indigo-300" />
+        <button type="button" class="rounded bg-slate-800 px-2.5 py-1.5 text-[11px] hover:bg-slate-700" @click="copyShareUrl">
+          Copy
+        </button>
+      </div>
     </div>
   </aside>
 </template>
