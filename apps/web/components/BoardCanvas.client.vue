@@ -720,7 +720,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Top-Right Presence Avatars -->
-    <div v-if="board.cursors.value.length > 0" class="fixed top-3 right-3 z-20 flex items-center -space-x-1.5 rounded-xl border border-slate-700/90 bg-slate-900/95 px-2.5 py-1.5 shadow-xl backdrop-blur" aria-label="Active collaborators">
+    <div v-if="board.cursors.value.length > 0" class="fixed top-3 right-24 z-20 flex items-center -space-x-1.5 rounded-xl border border-slate-700/90 bg-slate-900/95 px-2.5 py-1.5 shadow-xl backdrop-blur" aria-label="Active collaborators">
       <div
         v-for="cursor in board.cursors.value.slice(0, 6)"
         :key="`avatar-${cursor.clientId}`"
