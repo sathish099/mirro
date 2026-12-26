@@ -76,7 +76,7 @@ const aiPrompt = ref('')
 const aiJob = ref<{ id: string; type: 'cluster' | 'diagram' | 'summary'; status: string; progress: number } | null>(null)
 const aiError = ref('')
 
-const COLOR_SWATCHES = ['#fef08a', '#bae6fd', '#bbf7d0', '#fbcfe8', '#e2e8f0', '#1e293b'] as const
+const COLOR_SWATCHES = ['#fef08a', '#fed7aa', '#fbcfe8', '#ddd6fe', '#bae6fd', '#bbf7d0', '#e2e8f0', '#1e293b'] as const
 const TOOL_ITEMS: Array<{ id: 'select' | BoardObjectType; label: string; glyph: string; key: string }> = [
   { id: 'select', label: 'Select (V)', glyph: '↖', key: 'v' },
   { id: 'sticky', label: 'Sticky note (N)', glyph: '▤', key: 'n' },
@@ -443,8 +443,22 @@ function duplicateSelected() {
     h: src.h,
     text: src.text,
     fill: src.fill,
+    fontSize: src.fontSize,
+    bold: src.bold,
   })
   selectedId.value = newId
+}
+
+function adjustFontSize(delta: number) {
+  if (!canEdit.value || !selectedObject.value) return
+  const current = selectedObject.value.fontSize || (selectedObject.value.type === 'text' ? 18 : 14)
+  const next = Math.min(40, Math.max(11, current + delta))
+  board.updateObject(selectedObject.value.id, { fontSize: next })
+}
+
+function toggleBold() {
+  if (!canEdit.value || !selectedObject.value) return
+  board.updateObject(selectedObject.value.id, { bold: !selectedObject.value.bold })
 }
 
 function selectConnector(id: string) {
@@ -685,7 +699,8 @@ onBeforeUnmount(() => {
       role="toolbar"
       aria-label="Board tools"
       aria-orientation="vertical"
-      class="fixed top-1/2 left-3 z-20 flex -translate-y-1/2 flex-col items-center gap-1 rounded-xl border border-slate-700/90 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur"
+      class="fixed top-1/2 left-3 z-20 flex -translate-y-1/2 flex-col items-center gap-1 rounded-xl border p-1.5 shadow-lg backdrop-blur"
+      :class="isLight ? 'border-slate-200 bg-white/95' : 'border-slate-700/90 bg-slate-900/95'"
     >
       <button
         v-for="tool in TOOL_ITEMS"
@@ -696,20 +711,27 @@ onBeforeUnmount(() => {
         :aria-pressed="activeTool === tool.id"
         :disabled="!canEdit && tool.id !== 'select'"
         class="flex h-9 w-9 items-center justify-center rounded-lg text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-35"
-        :class="activeTool === tool.id ? 'bg-indigo-600 text-white shadow' : 'text-slate-300 hover:bg-slate-800'"
+        :class="
+          activeTool === tool.id
+            ? 'bg-indigo-600 text-white shadow'
+            : isLight
+              ? 'text-slate-700 hover:bg-slate-100'
+              : 'text-slate-300 hover:bg-slate-800'
+        "
         @click="activeTool = tool.id; connectorSourceId = null"
       >
         {{ tool.glyph }}
       </button>
 
-      <span class="my-1 h-px w-6 bg-slate-700" aria-hidden="true" />
+      <span class="my-1 h-px w-6" :class="isLight ? 'bg-slate-200' : 'bg-slate-700'" aria-hidden="true" />
 
       <button
         type="button"
         title="Undo (Ctrl+Z)"
         aria-label="Undo"
         :disabled="!canEdit || !board.canUndo.value"
-        class="flex h-8 w-9 items-center justify-center rounded-lg text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-35"
+        class="flex h-8 w-9 items-center justify-center rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-35"
+        :class="isLight ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-300 hover:bg-slate-800'"
         @click="board.undo()"
       >
         ↶
@@ -719,21 +741,28 @@ onBeforeUnmount(() => {
         title="Redo (Ctrl+Shift+Z)"
         aria-label="Redo"
         :disabled="!canEdit || !board.canRedo.value"
-        class="flex h-8 w-9 items-center justify-center rounded-lg text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-35"
+        class="flex h-8 w-9 items-center justify-center rounded-lg text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-35"
+        :class="isLight ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-300 hover:bg-slate-800'"
         @click="board.redo()"
       >
         ↷
       </button>
 
       <template v-if="canEdit">
-        <span class="my-1 h-px w-6 bg-slate-700" aria-hidden="true" />
+        <span class="my-1 h-px w-6" :class="isLight ? 'bg-slate-200' : 'bg-slate-700'" aria-hidden="true" />
         <button
           type="button"
           title="AI Facilitator"
           aria-label="AI Facilitator"
           :aria-expanded="aiMenuOpen"
           class="flex h-9 w-9 items-center justify-center rounded-lg text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400"
-          :class="aiMenuOpen ? 'bg-violet-600 text-white' : 'bg-violet-950/90 text-violet-200 hover:bg-violet-800/80'"
+          :class="
+            aiMenuOpen
+              ? 'bg-violet-600 text-white'
+              : isLight
+                ? 'bg-violet-100 text-violet-700 hover:bg-violet-200'
+                : 'bg-violet-950/90 text-violet-200 hover:bg-violet-800/80'
+          "
           @click="aiMenuOpen = !aiMenuOpen"
         >
           AI
@@ -808,10 +837,11 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <!-- Contextual Selection Bar (Color Swatches + Delete) -->
+    <!-- Contextual Selection Bar (Colors + Typography + Duplicate + Delete) -->
     <div
       v-if="canEdit && selectedObject && selectionBarStyle"
-      class="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/95 px-2.5 py-1.5 shadow-xl backdrop-blur"
+      class="fixed z-30 flex -translate-x-1/2 -translate-y-full items-center gap-1 rounded-xl border px-2.5 py-1.5 shadow-xl backdrop-blur"
+      :class="isLight ? 'border-slate-200 bg-white/95 text-slate-700' : 'border-slate-700 bg-slate-900/95 text-slate-200'"
       :style="selectionBarStyle"
       @pointerdown.stop
     >
@@ -820,16 +850,59 @@ onBeforeUnmount(() => {
         :key="color"
         type="button"
         :aria-label="`Set color ${color}`"
-        class="h-4 w-4 rounded-full border border-white/40 transition hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        class="h-4 w-4 rounded-full border transition hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        :class="[
+          isLight ? 'border-slate-300' : 'border-white/40',
+          selectedObject.fill === color ? 'ring-2 ring-indigo-500 ring-offset-1' : '',
+        ]"
         :style="{ backgroundColor: color }"
         @click="setSelectedColor(color)"
       />
-      <span class="mx-0.5 h-4 w-px bg-slate-700" aria-hidden="true" />
+      <span class="mx-0.5 h-4 w-px" :class="isLight ? 'bg-slate-200' : 'bg-slate-700'" aria-hidden="true" />
+      <button
+        type="button"
+        aria-label="Decrease font size"
+        title="Smaller text"
+        class="rounded px-1.5 py-0.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        :class="isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-700'"
+        @click="adjustFontSize(-2)"
+      >
+        A-
+      </button>
+      <button
+        type="button"
+        aria-label="Increase font size"
+        title="Larger text"
+        class="rounded px-1.5 py-0.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        :class="isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-700'"
+        @click="adjustFontSize(2)"
+      >
+        A+
+      </button>
+      <button
+        type="button"
+        aria-label="Toggle bold"
+        :aria-pressed="Boolean(selectedObject.bold)"
+        title="Bold"
+        class="rounded px-1.5 py-0.5 text-[11px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        :class="
+          selectedObject.bold
+            ? 'bg-indigo-600 text-white'
+            : isLight
+              ? 'hover:bg-slate-100'
+              : 'hover:bg-slate-700'
+        "
+        @click="toggleBold"
+      >
+        B
+      </button>
+      <span class="mx-0.5 h-4 w-px" :class="isLight ? 'bg-slate-200' : 'bg-slate-700'" aria-hidden="true" />
       <button
         type="button"
         aria-label="Duplicate selected object"
         title="Duplicate (Ctrl+D)"
-        class="rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        class="rounded px-1.5 py-0.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        :class="isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-700'"
         @click="duplicateSelected"
       >
         Duplicate
@@ -838,7 +911,8 @@ onBeforeUnmount(() => {
         type="button"
         aria-label="Delete selected object"
         title="Delete (Backspace)"
-        class="rounded px-1.5 py-0.5 text-[11px] font-medium text-rose-300 hover:bg-rose-950/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+        class="rounded px-1.5 py-0.5 text-[11px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+        :class="isLight ? 'text-rose-600 hover:bg-rose-50' : 'text-rose-300 hover:bg-rose-950/80'"
         @click="deleteSelected"
       >
         Delete
@@ -846,12 +920,15 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Bottom-Left Zoom Pill -->
-    <div class="fixed bottom-3 left-3 z-20 flex items-center gap-0.5 rounded-xl border border-slate-700/90 bg-slate-900/95 px-1.5 py-1 shadow-xl backdrop-blur">
-      <button type="button" aria-label="Zoom out" class="rounded-lg px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="setZoom(zoom - 0.15)">-</button>
-      <button type="button" title="Reset zoom to 100%" aria-label="Reset zoom to 100%" class="min-w-[3rem] rounded-lg px-1.5 py-1 text-center text-xs text-slate-200 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="resetZoom">{{ Math.round(zoom * 100) }}%</button>
-      <button type="button" aria-label="Zoom in" class="rounded-lg px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="setZoom(zoom + 0.15)">+</button>
-      <span class="mx-0.5 h-4 w-px bg-slate-700" aria-hidden="true" />
-      <button type="button" title="Fit to content" aria-label="Fit to content" class="rounded-lg px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="fitToContent">Fit</button>
+    <div
+      class="fixed bottom-3 left-3 z-20 flex items-center gap-0.5 rounded-xl border px-1.5 py-1 shadow-lg backdrop-blur"
+      :class="isLight ? 'border-slate-200 bg-white/95 text-slate-700' : 'border-slate-700/90 bg-slate-900/95 text-slate-200'"
+    >
+      <button type="button" aria-label="Zoom out" class="rounded-lg px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'" @click="setZoom(zoom - 0.15)">-</button>
+      <button type="button" title="Reset zoom to 100%" aria-label="Reset zoom to 100%" class="min-w-[3rem] rounded-lg px-1.5 py-1 text-center text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'" @click="resetZoom">{{ Math.round(zoom * 100) }}%</button>
+      <button type="button" aria-label="Zoom in" class="rounded-lg px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'" @click="setZoom(zoom + 0.15)">+</button>
+      <span class="mx-0.5 h-4 w-px" :class="isLight ? 'bg-slate-200' : 'bg-slate-700'" aria-hidden="true" />
+      <button type="button" title="Fit to content" aria-label="Fit to content" class="rounded-lg px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="isLight ? 'hover:bg-slate-100' : 'hover:bg-slate-800'" @click="fitToContent">Fit</button>
     </div>
 
     <!-- Canvas Viewport -->
@@ -932,11 +1009,15 @@ onBeforeUnmount(() => {
               :value="obj.text"
               :readonly="!canEdit"
               :aria-label="`${obj.type} text`"
-              class="h-full w-full resize-none bg-transparent p-2 text-sm outline-none select-text"
+              class="h-full w-full resize-none bg-transparent p-2.5 leading-snug outline-none select-text"
               :class="[
                 obj.type === 'frame' ? (isLight ? 'text-xs font-semibold text-slate-600' : 'text-xs font-semibold text-sky-200') : '',
+                obj.bold ? 'font-bold' : '',
                 editingId === obj.id ? 'pointer-events-auto cursor-text' : 'pointer-events-none',
               ]"
+              :style="{
+                fontSize: `${obj.fontSize || (obj.type === 'text' ? 18 : obj.type === 'frame' ? 12 : 14)}px`,
+              }"
               @pointerdown="(e) => editingId === obj.id && e.stopPropagation()"
               @blur="editingId === obj.id && (editingId = null)"
               @input="(e) => canEdit && board.updateObject(obj.id, { text: (e.target as HTMLTextAreaElement).value })"
