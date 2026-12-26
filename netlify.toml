@@ -1,7 +1,7 @@
 [build]
   base = "apps/web"
   command = "bunx nuxt generate"
-  publish = ".output/public"
+  publish = "dist"
 
 [[redirects]]
   from = "/*"
