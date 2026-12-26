@@ -100,3 +100,32 @@ MIRRO_API_URL=http://localhost:4000 MIRRO_WEB_URL=http://localhost:3000 \
 ## License
 
 MIT
+
+## Test Logins & Eval Session
+
+- **Quickest way (no signup):** Call `POST https://mirro-9hvo.onrender.com/api/eval/session` (enabled via `ENABLE_EVAL_HOOKS=true`) to receive a fresh board and 4 role tokens (`owner_token`, `editor_token`, `commenter_token`, `viewer_token`).
+- **UI signup:** Visit https://mirro-sathish.netlify.app/, switch to **Register**, and create any synthetic account to get a workspace, board creation, and share-link permissions.
+
+## Feature Status
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| **M1** Workspaces, Auth, RBAC, Share links | Done | Server-enforced JWT + role checks, expiring share links, no role downgrade |
+| **M2** Canvas (6 types, pan/zoom, move/resize, undo/redo) | Done | Light/dark theme, placeholders + auto-focus, `Ctrl+D`, `V/N/R/O/T/C/F`, typography controls |
+| **M3** Realtime CRDT & Presence | Done | Yjs `/yjs/:boardId`, live cursors, offline merge via `y-indexeddb` (6-browser Playwright gate passed) |
+| **M4** Persistence, Compaction & History | Done | Append-only `board_updates` + snapshot every 50 updates, named restore, 2,000 objects `< 2s` |
+| **M5** Comments, `@mentions`, Notifications | Done | Object-pinned comments, mention notifications, drawer panel |
+| **M6** Async AI Facilitator | Done | `cluster`, `diagram`, `summary` via BullMQ + Redis Pub/Sub + deterministic fallback + Undo AI |
+| **G1/G2** Smooth 2,000-obj pan / Export | Partial | Smooth culling & pan done; PNG/SVG/PDF export not implemented |
+| **Bonus** Multi-instance WS scaling | Partial | Redis Pub/Sub used for AI deltas; normal WS edits are single-node |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the system diagram, data model, and design trade-offs.
+
+## AI Usage Log
+
+- Used **Antigravity** (AI coding assistant) for:
+  - Diagnosing and fixing `Commenter-5` WS `SyncStep2` `4003` disconnect loop and reconnect storm
+  - Running UI/UX, Backend, and QA audits (tracking and resolving 24 GitHub issues `#2`–`#14`, `#18`–`#28`)
+  - Fixing Bun/ioredis version conflict, Express 4 malformed-UUID hang, `sessionToken` auth coupling, deploy configs (`render.yaml`, `netlify.toml`, `vercel.json`), and Playwright E2E gate checks
+  - Implementing light/dark theme unification, typography controls, placeholders, AI Facilitator UI + Undo AI, top-right Share button, and JWT-derived UI role gating
+  - Setting up Neon Postgres and Upstash Redis integration configs and writing `README.md` / `ARCHITECTURE.md`
