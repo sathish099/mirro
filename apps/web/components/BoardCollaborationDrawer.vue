@@ -4,7 +4,10 @@ const props = defineProps<{
   token: string
   role: string
   selectedObjectId: string | null
+  theme?: 'light' | 'dark'
 }>()
+
+const isLight = computed(() => (props.theme || 'light') === 'light')
 
 const config = useRuntimeConfig()
 const apiBase = config.public.apiBase
@@ -202,23 +205,29 @@ onMounted(() => {
     v-if="!isOpen"
     type="button"
     aria-label="Open collaboration drawer"
-    class="fixed top-16 right-3 z-30 rounded-lg border border-slate-700 bg-slate-900/95 px-3 py-1.5 text-xs font-medium text-slate-100 shadow-lg hover:bg-slate-800"
+    class="fixed top-16 right-3 z-30 rounded-lg border px-3 py-1.5 text-xs font-medium shadow-lg"
+    :class="isLight ? 'border-slate-200 bg-white/95 text-slate-800 hover:bg-slate-100' : 'border-slate-700 bg-slate-900/95 text-slate-100 hover:bg-slate-800'"
     @click="isOpen = true"
   >
     Panel
   </button>
 
-  <aside v-else class="fixed top-16 right-3 z-30 flex max-h-[82vh] w-[min(20rem,calc(100vw-1.5rem))] flex-col rounded-xl border border-slate-700 bg-slate-900/95 p-3 text-slate-100 shadow-2xl">
+  <aside
+    v-else
+    class="fixed top-16 right-3 z-30 flex max-h-[82vh] w-[min(20rem,calc(100vw-1.5rem))] flex-col rounded-xl border p-3 shadow-2xl backdrop-blur"
+    :class="isLight ? 'border-slate-200 bg-white/95 text-slate-800' : 'border-slate-700 bg-slate-900/95 text-slate-100'"
+  >
     <div class="mb-2 flex items-center gap-1">
-      <div role="tablist" aria-label="Collaboration panel tabs" class="flex flex-1 gap-1 rounded-lg bg-slate-950 p-1 text-xs">
-        <button type="button" role="tab" :aria-selected="activeTab === 'comments'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'comments' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'comments'">Comments</button>
-        <button type="button" role="tab" :aria-selected="activeTab === 'versions'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'versions' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'versions'">History</button>
-        <button type="button" role="tab" :aria-selected="activeTab === 'share'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'share' ? 'bg-indigo-600 text-white' : 'text-slate-400'" @click="activeTab = 'share'">Share</button>
+      <div role="tablist" aria-label="Collaboration panel tabs" class="flex flex-1 gap-1 rounded-lg p-1 text-xs" :class="isLight ? 'bg-slate-100' : 'bg-slate-950'">
+        <button type="button" role="tab" :aria-selected="activeTab === 'comments'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'comments' ? 'bg-indigo-600 text-white' : (isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400')" @click="activeTab = 'comments'">Comments</button>
+        <button type="button" role="tab" :aria-selected="activeTab === 'versions'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'versions' ? 'bg-indigo-600 text-white' : (isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400')" @click="activeTab = 'versions'">History</button>
+        <button type="button" role="tab" :aria-selected="activeTab === 'share'" class="flex-1 rounded py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="activeTab === 'share' ? 'bg-indigo-600 text-white' : (isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400')" @click="activeTab = 'share'">Share</button>
       </div>
       <button
         type="button"
         aria-label="Collapse collaboration drawer"
-        class="rounded-lg bg-slate-800 px-2 py-1.5 text-xs text-slate-300 hover:bg-slate-700"
+        class="rounded-lg px-2 py-1.5 text-xs"
+        :class="isLight ? 'bg-slate-100 text-slate-600 hover:bg-slate-200' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'"
         @click="isOpen = false"
       >
         &times;
@@ -239,9 +248,10 @@ onMounted(() => {
           rows="2"
           aria-label="Comment text"
           placeholder="Add comment or @mention..."
-          class="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-xs outline-none focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500"
+          class="w-full rounded-lg border p-2 text-xs outline-none focus:border-indigo-500 focus-visible:ring-2 focus-visible:ring-indigo-500"
+          :class="isLight ? 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-400' : 'border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500'"
         />
-        <div class="flex items-center justify-between text-[11px] text-slate-400">
+        <div class="flex items-center justify-between text-[11px]" :class="isLight ? 'text-slate-600' : 'text-slate-400'">
           <label class="flex items-center gap-1">
             <input v-model="attachObject" type="checkbox" :disabled="!selectedObjectId" />
             Pin to selected
@@ -251,15 +261,15 @@ onMounted(() => {
       </form>
 
       <div class="flex-1 space-y-1.5 overflow-y-auto pr-1">
-        <p v-if="comments.length === 0" class="rounded-lg border border-dashed border-slate-800 p-3 text-center text-[11px] text-slate-400">
+        <p v-if="comments.length === 0" class="rounded-lg border border-dashed p-3 text-center text-[11px]" :class="isLight ? 'border-slate-300 text-slate-500' : 'border-slate-800 text-slate-400'">
           No comments yet.
         </p>
-        <div v-for="c in comments" :key="c.id" class="rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-xs">
-          <div class="flex justify-between gap-2 text-[10px] text-slate-400">
+        <div v-for="c in comments" :key="c.id" class="rounded-lg border p-2 text-xs" :class="isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-slate-950/70'">
+          <div class="flex justify-between gap-2 text-[10px]" :class="isLight ? 'text-slate-500' : 'text-slate-400'">
             <span>@{{ c.author_username || 'member' }}</span>
             <span>{{ c.object_id ? 'pinned · ' : '' }}{{ formatDate(c.created_at) }}</span>
           </div>
-          <p class="mt-1 text-slate-200">{{ c.body }}</p>
+          <p class="mt-1" :class="isLight ? 'text-slate-800' : 'text-slate-200'">{{ c.body }}</p>
         </div>
       </div>
     </div>

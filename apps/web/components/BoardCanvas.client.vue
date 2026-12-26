@@ -10,6 +10,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'select', id: string | null): void
+  (e: 'theme-change', theme: 'light' | 'dark'): void
 }>()
 
 const config = useRuntimeConfig()
@@ -46,7 +47,12 @@ function toggleTheme() {
   if (import.meta.client) {
     localStorage.setItem('mirro_theme', theme.value)
   }
+  emit('theme-change', theme.value)
 }
+
+onMounted(() => {
+  emit('theme-change', theme.value)
+})
 
 const normalizedRole = computed(() => (props.role || 'viewer').toLowerCase())
 const roleLabel = computed(() => {
@@ -814,33 +820,51 @@ onBeforeUnmount(() => {
     <!-- AI Facilitator Popover -->
     <div
       v-if="canEdit && aiMenuOpen"
-      class="fixed bottom-20 left-16 z-30 w-64 space-y-2 rounded-xl border border-violet-700/70 bg-slate-900/95 p-3 shadow-2xl backdrop-blur"
+      class="fixed bottom-20 left-16 z-30 w-64 space-y-2 rounded-xl border p-3 shadow-2xl backdrop-blur"
+      :class="isLight ? 'border-slate-200 bg-white/95 text-slate-800' : 'border-violet-700/70 bg-slate-900/95 text-slate-100'"
     >
       <div class="flex items-center justify-between">
-        <span class="text-xs font-semibold text-violet-200">AI Facilitator</span>
-        <button type="button" aria-label="Close AI menu" class="text-xs text-slate-400 hover:text-white" @click="aiMenuOpen = false">&times;</button>
+        <span class="text-xs font-semibold" :class="isLight ? 'text-violet-700' : 'text-violet-200'">AI Facilitator</span>
+        <button type="button" aria-label="Close AI menu" class="text-xs text-slate-400 hover:text-slate-600" @click="aiMenuOpen = false">&times;</button>
       </div>
       <input
         v-model="aiPrompt"
         type="text"
         aria-label="AI prompt"
         placeholder="Optional prompt (e.g. URL shortener)"
-        class="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+        class="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+        :class="isLight ? 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-400' : 'border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500'"
       />
       <div class="grid gap-1.5 text-xs">
-        <button type="button" class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-left hover:bg-violet-700/60" @click="triggerAiJob('cluster')">
+        <button
+          type="button"
+          class="rounded-lg px-2.5 py-1.5 text-left font-medium transition"
+          :class="isLight ? 'bg-slate-100 text-slate-800 hover:bg-violet-100 hover:text-violet-800' : 'bg-slate-800 text-slate-100 hover:bg-violet-700/60'"
+          @click="triggerAiJob('cluster')"
+        >
           Cluster stickies
         </button>
-        <button type="button" class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-left hover:bg-violet-700/60" @click="triggerAiJob('diagram')">
+        <button
+          type="button"
+          class="rounded-lg px-2.5 py-1.5 text-left font-medium transition"
+          :class="isLight ? 'bg-slate-100 text-slate-800 hover:bg-violet-100 hover:text-violet-800' : 'bg-slate-800 text-slate-100 hover:bg-violet-700/60'"
+          @click="triggerAiJob('diagram')"
+        >
           Generate diagram
         </button>
-        <button type="button" class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-left hover:bg-violet-700/60" @click="triggerAiJob('summary')">
+        <button
+          type="button"
+          class="rounded-lg px-2.5 py-1.5 text-left font-medium transition"
+          :class="isLight ? 'bg-slate-100 text-slate-800 hover:bg-violet-100 hover:text-violet-800' : 'bg-slate-800 text-slate-100 hover:bg-violet-700/60'"
+          @click="triggerAiJob('summary')"
+        >
           Summarize board
         </button>
         <button
           v-if="board.canUndoAi.value"
           type="button"
-          class="mt-1 rounded-lg border border-amber-600/60 bg-amber-950/60 px-2.5 py-1.5 text-left text-amber-200 hover:bg-amber-900/60"
+          class="mt-1 rounded-lg border px-2.5 py-1.5 text-left font-medium transition"
+          :class="isLight ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100' : 'border-amber-600/60 bg-amber-950/60 text-amber-200 hover:bg-amber-900/60'"
           @click="board.undoAiEdit()"
         >
           Undo last AI edit
@@ -853,8 +877,12 @@ onBeforeUnmount(() => {
       v-if="aiJob || aiError"
       role="status"
       aria-live="polite"
-      class="fixed bottom-16 left-1/2 z-30 w-72 -translate-x-1/2 rounded-xl border bg-slate-900/95 px-3 py-2 text-xs shadow-2xl backdrop-blur"
-      :class="aiError ? 'border-rose-700 text-rose-300' : 'border-violet-700/70 text-violet-100'"
+      class="fixed bottom-16 left-1/2 z-30 w-72 -translate-x-1/2 rounded-xl border px-3 py-2 text-xs shadow-2xl backdrop-blur"
+      :class="
+        aiError
+          ? (isLight ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-rose-700 bg-slate-900/95 text-rose-300')
+          : (isLight ? 'border-violet-300 bg-white/95 text-violet-900' : 'border-violet-700/70 bg-slate-900/95 text-violet-100')
+      "
     >
       <template v-if="aiError">{{ aiError }}</template>
       <template v-else-if="aiJob">
@@ -1051,11 +1079,12 @@ onBeforeUnmount(() => {
               :readonly="!canEdit"
               :placeholder="placeholderFor(obj.type)"
               :aria-label="`${obj.type} text`"
-              class="h-full w-full resize-none bg-transparent p-2.5 leading-snug outline-none select-text placeholder:opacity-45"
+              class="h-full w-full resize-none bg-transparent leading-snug outline-none select-text placeholder:opacity-45"
               :class="[
+                obj.type === 'ellipse' ? 'px-7 py-5 text-center' : 'p-2.5',
                 obj.type === 'frame' ? 'text-xs font-semibold tracking-wide' : '',
                 obj.bold ? 'font-bold' : '',
-                editingId === obj.id ? 'pointer-events-auto cursor-text' : 'pointer-events-none',
+                editingId === obj.id ? 'pointer-events-auto cursor-text overflow-auto' : 'pointer-events-none overflow-hidden',
               ]"
               :style="{
                 fontSize: `${obj.fontSize || (obj.type === 'text' ? 18 : obj.type === 'frame' ? 12 : 14)}px`,

@@ -29,6 +29,7 @@ const boardId = computed(() => String(route.params.id || ''))
 const token = computed(() => String(route.query.token || ''))
 const userName = computed(() => String(route.query.name || 'Guest'))
 const selectedObjectId = ref<string | null>(null)
+const theme = ref<'light' | 'dark'>('light')
 
 // Single source of truth for UI role: JWT claims (never trust ?role= query param).
 // Server still cryptographically verifies the JWT signature on every HTTP/WS request.
@@ -61,12 +62,14 @@ const hasValidAccess = computed(() =>
         :user-name="userName"
         :role="role"
         @select="selectedObjectId = $event"
+        @theme-change="theme = $event"
       />
       <BoardCollaborationDrawer
         :board-id="boardId"
         :token="token"
         :role="role"
         :selected-object-id="selectedObjectId"
+        :theme="theme"
       />
     </template>
     <div v-else class="flex h-screen items-center justify-center bg-slate-50 p-6 text-slate-800">
