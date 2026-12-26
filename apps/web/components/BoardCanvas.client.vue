@@ -645,6 +645,14 @@ onBeforeUnmount(() => {
         <button type="button" class="rounded-lg bg-slate-800 px-2.5 py-1.5 text-left hover:bg-violet-700/60" @click="triggerAiJob('summary')">
           Summarize board
         </button>
+        <button
+          v-if="board.canUndoAi.value"
+          type="button"
+          class="mt-1 rounded-lg border border-amber-600/60 bg-amber-950/60 px-2.5 py-1.5 text-left text-amber-200 hover:bg-amber-900/60"
+          @click="board.undoAiEdit()"
+        >
+          Undo last AI edit
+        </button>
       </div>
     </div>
 
@@ -660,7 +668,17 @@ onBeforeUnmount(() => {
       <template v-else-if="aiJob">
         <div class="flex items-center justify-between">
           <span class="font-medium capitalize">AI {{ aiJob.type }} — {{ aiJob.status }}</span>
-          <span>{{ aiJob.progress }}%</span>
+          <div class="flex items-center gap-2">
+            <button
+              v-if="canEdit && aiJob.status === 'completed' && board.canUndoAi.value"
+              type="button"
+              class="rounded bg-amber-900/80 px-1.5 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-amber-800"
+              @click="board.undoAiEdit(); aiJob = null"
+            >
+              Undo
+            </button>
+            <span>{{ aiJob.progress }}%</span>
+          </div>
         </div>
         <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
           <div class="h-full rounded-full bg-violet-500 transition-all duration-300" :style="{ width: `${aiJob.progress}%` }" />
