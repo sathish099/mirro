@@ -24,5 +24,10 @@
   "devDependencies": {
     "@playwright/test": "^1.49.0",
     "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "@neon/config": "^1.19.0",
+    "@neon/env": "^2.2.0",
+    "@upstash/redis": "^1.41.1"
   }
 }
