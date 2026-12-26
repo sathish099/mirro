@@ -158,18 +158,55 @@ function screenToWorld(clientX: number, clientY: number) {
 function defaultSize(type: BoardObjectType) {
   switch (type) {
     case 'sticky':
-      return { w: 180, h: 140, fill: '#fef08a', text: 'Sticky note' }
+      return { w: 180, h: 140, fill: '#fef08a', text: '' }
     case 'frame':
-      return { w: 460, h: 320, fill: 'rgba(15,23,42,0.45)', text: 'Frame' }
+      return { w: 460, h: 320, fill: 'rgba(226,232,240,0.45)', text: '' }
     case 'ellipse':
       return { w: 150, h: 110, fill: '#dbeafe', text: '' }
     case 'text':
-      return { w: 200, h: 48, fill: 'transparent', text: 'Text block' }
+      return { w: 200, h: 48, fill: 'transparent', text: '' }
     case 'connector':
       return { w: 160, h: 40, fill: 'transparent', text: '' }
     default:
       return { w: 160, h: 110, fill: '#e2e8f0', text: '' }
   }
+}
+
+function placeholderFor(type: BoardObjectType): string {
+  switch (type) {
+    case 'sticky':
+      return 'Write a note...'
+    case 'frame':
+      return 'Frame title...'
+    case 'text':
+      return 'Type something...'
+    default:
+      return ''
+  }
+}
+
+function isDarkHex(fill?: string): boolean {
+  if (!fill || !fill.startsWith('#')) return false
+  const hex = fill.slice(1)
+  if (hex.length !== 6) return false
+  const r = parseInt(hex.slice(0, 2), 16)
+  const g = parseInt(hex.slice(2, 4), 16)
+  const b = parseInt(hex.slice(4, 6), 16)
+  return (0.299 * r + 0.587 * g + 0.114 * b) < 145
+}
+
+function objectTextColor(obj: BoardObject): string {
+  if (obj.type === 'text') return isLight.value ? '#0f172a' : '#f8fafc'
+  if (obj.type === 'frame') return isLight.value ? '#334155' : '#e2e8f0'
+  if (obj.fill?.startsWith('rgba(') && !isLight.value) return '#e2e8f0'
+  return isDarkHex(obj.fill) ? '#f8fafc' : '#0f172a'
+}
+
+function objectBackground(obj: BoardObject): string {
+  if (obj.type === 'frame') {
+    return isLight.value ? 'rgba(241, 245, 249, 0.72)' : 'rgba(30, 41, 59, 0.55)'
+  }
+  return obj.fill || '#fef08a'
 }
 
 function onCanvasPointerDown(e: PointerEvent) {
@@ -197,7 +234,11 @@ function onCanvasPointerDown(e: PointerEvent) {
     fill: preset.fill,
   })
   selectedId.value = id
+  const createdType = activeTool.value
   activeTool.value = 'select'
+  if (createdType === 'sticky' || createdType === 'text' || createdType === 'frame') {
+    focusObjectTextarea(id)
+  }
 }
 
 function focusObjectTextarea(id: string) {
@@ -999,8 +1040,8 @@ onBeforeUnmount(() => {
               top: `${obj.y}px`,
               width: `${obj.w}px`,
               height: `${obj.h}px`,
-              backgroundColor: obj.type === 'frame' && isLight ? 'rgba(241,245,249,0.75)' : (obj.fill || '#fef08a'),
-              color: obj.type === 'text' ? (isLight ? '#0f172a' : '#f8fafc') : (obj.fill === '#1e293b' ? '#f8fafc' : '#0f172a'),
+              backgroundColor: objectBackground(obj),
+              color: objectTextColor(obj),
             }"
             @pointerdown="(e) => onObjectPointerDown(e, obj)"
             @dblclick.stop="startEditing(obj.id)"
@@ -1008,10 +1049,11 @@ onBeforeUnmount(() => {
             <textarea
               :value="obj.text"
               :readonly="!canEdit"
+              :placeholder="placeholderFor(obj.type)"
               :aria-label="`${obj.type} text`"
-              class="h-full w-full resize-none bg-transparent p-2.5 leading-snug outline-none select-text"
+              class="h-full w-full resize-none bg-transparent p-2.5 leading-snug outline-none select-text placeholder:opacity-45"
               :class="[
-                obj.type === 'frame' ? (isLight ? 'text-xs font-semibold text-slate-600' : 'text-xs font-semibold text-sky-200') : '',
+                obj.type === 'frame' ? 'text-xs font-semibold tracking-wide' : '',
                 obj.bold ? 'font-bold' : '',
                 editingId === obj.id ? 'pointer-events-auto cursor-text' : 'pointer-events-none',
               ]"

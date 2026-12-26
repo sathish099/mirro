@@ -161,7 +161,7 @@ function applyDeterministicPlan(doc: Y.Doc, type: AiJobType, nodes: BoardNode[],
         frameMap.set('w', 280);
         frameMap.set('h', Math.max(180, members.length * 76 + 60));
         frameMap.set('text', `Cluster: ${label} (${members.length})`);
-        frameMap.set('fill', 'rgba(30, 41, 59, 0.55)');
+        frameMap.set('fill', 'rgba(224, 231, 255, 0.5)');
         objectsMap.set(frameId, frameMap);
       });
     } else if (type === 'diagram') {
@@ -177,7 +177,7 @@ function applyDeterministicPlan(doc: Y.Doc, type: AiJobType, nodes: BoardNode[],
         m.set('w', 150);
         m.set('h', 84);
         m.set('text', label);
-        m.set('fill', '#1e3a8a');
+        m.set('fill', i === 0 || i === steps.length - 1 ? '#dcfce7' : '#dbeafe');
         objectsMap.set(id, m);
       });
       for (let i = 0; i < ids.length - 1; i++) {
@@ -205,7 +205,7 @@ function applyDeterministicPlan(doc: Y.Doc, type: AiJobType, nodes: BoardNode[],
         'text',
         llmNote || `Summary: ${nodes.length} board items analyzed deterministically.`
       );
-      m.set('fill', '#fde68a');
+      m.set('fill', '#fef08a');
       objectsMap.set(summaryId, m);
     }
   }, 'ai-worker');
