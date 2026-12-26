@@ -48,7 +48,7 @@ function toggleTheme() {
   }
 }
 
-const normalizedRole = computed(() => (props.role || 'editor').toLowerCase())
+const normalizedRole = computed(() => (props.role || 'viewer').toLowerCase())
 const roleLabel = computed(() => {
   switch (normalizedRole.value) {
     case 'owner':
@@ -92,7 +92,7 @@ watch(selectedId, (id) => {
 })
 
 const canEdit = computed(() => {
-  const r = props.role || 'editor'
+  const r = (props.role || 'viewer').toLowerCase()
   return r === 'owner' || r === 'editor'
 })
 
