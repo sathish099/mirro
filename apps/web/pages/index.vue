@@ -232,74 +232,80 @@ onMounted(async () => {
 </script>
 
 <template>
-  <main class="min-h-screen bg-slate-950 p-6 text-slate-100">
-    <div v-if="!user" class="mx-auto mt-16 max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6">
-      <h1 class="text-xl font-semibold">Mirro Workspaces</h1>
-      <p class="mt-1 text-xs text-slate-400">Sign in or register to manage boards, @mentions, and snapshots.</p>
-      <div class="mt-4 flex gap-2 text-xs">
-        <button type="button" :aria-pressed="mode === 'login'" class="flex-1 rounded-lg py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="mode === 'login' ? 'bg-indigo-600' : 'bg-slate-800'" @click="mode = 'login'">Login</button>
-        <button type="button" :aria-pressed="mode === 'register'" class="flex-1 rounded-lg py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="mode === 'register' ? 'bg-indigo-600' : 'bg-slate-800'" @click="mode = 'register'">Register</button>
+  <main class="min-h-screen bg-slate-50 p-6 text-slate-900">
+    <div v-if="!user" class="mx-auto mt-16 max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-lg">
+      <div class="flex items-center gap-2">
+        <span class="inline-block h-3 w-3 rounded-sm bg-indigo-600" aria-hidden="true" />
+        <h1 class="text-xl font-semibold tracking-tight text-slate-900">Mirro Workspaces</h1>
+      </div>
+      <p class="mt-1 text-xs text-slate-500">Sign in or register to manage boards, @mentions, and snapshots.</p>
+      <div class="mt-4 flex gap-2 rounded-lg bg-slate-100 p-1 text-xs">
+        <button type="button" :aria-pressed="mode === 'login'" class="flex-1 rounded-md py-1.5 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="mode === 'login' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'" @click="mode = 'login'">Login</button>
+        <button type="button" :aria-pressed="mode === 'register'" class="flex-1 rounded-md py-1.5 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="mode === 'register' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'" @click="mode = 'register'">Register</button>
       </div>
       <form class="mt-4 space-y-3" @submit.prevent="submitAuth">
-        <input v-model="email" type="email" required aria-label="Email" placeholder="Email" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
-        <input v-if="mode === 'register'" v-model="username" required aria-label="Username" placeholder="Username (for @mentions)" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
-        <input v-model="password" type="password" required aria-label="Password" placeholder="Password" class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
-        <p v-if="errorMsg" role="alert" class="text-xs text-rose-400">{{ errorMsg }}</p>
-        <button type="submit" :disabled="isSubmitting" class="w-full rounded-lg bg-indigo-600 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50">
+        <input v-model="email" type="email" required aria-label="Email" placeholder="Email" class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+        <input v-if="mode === 'register'" v-model="username" required aria-label="Username" placeholder="Username (for @mentions)" class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+        <input v-model="password" type="password" required aria-label="Password" placeholder="Password" class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+        <p v-if="errorMsg" role="alert" class="text-xs text-rose-600">{{ errorMsg }}</p>
+        <button type="submit" :disabled="isSubmitting" class="w-full rounded-lg bg-indigo-600 py-2 text-sm font-semibold text-white hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-50">
           {{ isSubmitting ? 'Please wait...' : 'Continue' }}
         </button>
       </form>
     </div>
 
     <div v-else class="mx-auto max-w-5xl space-y-6">
-      <header class="flex items-center justify-between border-b border-slate-800 pb-4">
+      <header class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
-          <h1 class="text-2xl font-semibold">{{ workspaces[0]?.name || 'Mirro Workspace' }}</h1>
-          <p class="text-xs text-slate-400">Signed in as @{{ user.username }}</p>
+          <div class="flex items-center gap-2">
+            <span class="inline-block h-3 w-3 rounded-sm bg-indigo-600" aria-hidden="true" />
+            <h1 class="text-2xl font-semibold tracking-tight text-slate-900">{{ workspaces[0]?.name || 'Mirro Workspace' }}</h1>
+          </div>
+          <p class="mt-0.5 text-xs text-slate-500">Signed in as @{{ user.username }}</p>
         </div>
         <div class="flex flex-wrap gap-2">
-          <input v-model="newBoardTitle" aria-label="New board title" placeholder="New board title..." class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
-          <button type="button" :disabled="isSubmitting || !workspaces[0] || !newBoardTitle.trim()" class="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40" @click="createBoard">
+          <input v-model="newBoardTitle" aria-label="New board title" placeholder="New board title..." class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" />
+          <button type="button" :disabled="isSubmitting || !workspaces[0] || !newBoardTitle.trim()" class="rounded-lg bg-indigo-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:opacity-40" @click="createBoard">
             {{ isSubmitting ? 'Creating...' : 'Create Board' }}
           </button>
-          <button type="button" class="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-300 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="signOut">
+          <button type="button" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" @click="signOut">
             Sign out
           </button>
         </div>
       </header>
 
-      <p v-if="errorMsg" role="alert" class="rounded-lg border border-rose-900 bg-rose-950/60 px-3 py-2 text-xs text-rose-300">
+      <p v-if="errorMsg" role="alert" class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
         {{ errorMsg }}
       </p>
 
       <section class="grid gap-6 md:grid-cols-3">
         <div class="space-y-2 md:col-span-2">
-          <h2 class="text-sm font-semibold text-slate-300">Boards</h2>
-          <p v-if="boards.length === 0" class="rounded-xl border border-dashed border-slate-800 p-4 text-xs text-slate-400">
+          <h2 class="text-sm font-semibold text-slate-700">Boards</h2>
+          <p v-if="boards.length === 0" class="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-xs text-slate-500">
             No boards yet. Create your first board above.
           </p>
           <div v-else class="grid gap-3 sm:grid-cols-2">
             <button
               v-for="b in boards"
               :key="b.id"
-              class="rounded-xl border border-slate-800 bg-slate-900 p-4 text-left hover:border-indigo-500"
+              class="rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:border-indigo-500 hover:shadow-md"
               @click="openBoard(b.id, b.role || 'owner')"
             >
-              <div class="font-medium">{{ b.title }}</div>
-              <div class="mt-1 text-xs text-slate-400">Role: {{ b.role || 'owner' }}</div>
+              <div class="font-medium text-slate-900">{{ b.title }}</div>
+              <div class="mt-1 inline-block rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 capitalize">{{ b.role || 'owner' }}</div>
             </button>
           </div>
         </div>
 
         <div class="space-y-2">
-          <h2 class="text-sm font-semibold text-slate-300">Notifications</h2>
-          <p v-if="notifications.length === 0" class="rounded-xl border border-dashed border-slate-800 p-4 text-xs text-slate-400">
+          <h2 class="text-sm font-semibold text-slate-700">Notifications</h2>
+          <p v-if="notifications.length === 0" class="rounded-xl border border-dashed border-slate-300 bg-white p-4 text-xs text-slate-500">
             No notifications yet.
           </p>
           <div v-else class="space-y-2">
-            <div v-for="n in notifications" :key="n.id" class="rounded-xl border border-slate-800 bg-slate-900 p-3 text-xs">
-              <p class="text-slate-200">{{ n.body || 'Mentioned in a board comment' }}</p>
-              <button v-if="!n.read_at" class="mt-2 text-[11px] text-indigo-400" @click="markRead(n.id)">Mark read</button>
+            <div v-for="n in notifications" :key="n.id" class="rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-sm">
+              <p class="text-slate-700">{{ n.body || 'Mentioned in a board comment' }}</p>
+              <button v-if="!n.read_at" class="mt-2 text-[11px] font-medium text-indigo-600 hover:text-indigo-500" @click="markRead(n.id)">Mark read</button>
             </div>
           </div>
         </div>
