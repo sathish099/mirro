@@ -280,20 +280,21 @@ onMounted(() => {
           v-model="versionLabel"
           aria-label="Milestone label"
           placeholder="Milestone label..."
-          class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          class="flex-1 rounded-lg border px-2 py-1 text-xs outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          :class="isLight ? 'border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-400' : 'border-slate-700 bg-slate-950 text-slate-100 placeholder:text-slate-500'"
         />
-        <button class="rounded bg-indigo-600 px-2.5 py-1 text-xs text-white" @click="createVersion">Save</button>
+        <button class="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500" @click="createVersion">Save</button>
       </div>
       <div class="flex-1 space-y-1.5 overflow-y-auto pr-1">
-        <p v-if="versions.length === 0" class="rounded-lg border border-dashed border-slate-800 p-3 text-center text-[11px] text-slate-400">
+        <p v-if="versions.length === 0" class="rounded-lg border border-dashed p-3 text-center text-[11px]" :class="isLight ? 'border-slate-300 text-slate-500' : 'border-slate-800 text-slate-400'">
           No snapshots saved yet.
         </p>
-        <div v-for="v in versions" :key="v.id" class="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-xs">
+        <div v-for="v in versions" :key="v.id" class="flex items-center justify-between rounded-lg border p-2 text-xs" :class="isLight ? 'border-slate-200 bg-slate-50' : 'border-slate-800 bg-slate-950/70'">
           <div>
-            <div class="font-medium text-slate-200">{{ v.label }}</div>
-            <div class="text-[10px] text-slate-400">#{{ v.id }} · {{ formatDate(v.created_at) }}</div>
+            <div class="font-medium" :class="isLight ? 'text-slate-800' : 'text-slate-200'">{{ v.label }}</div>
+            <div class="text-[10px]" :class="isLight ? 'text-slate-500' : 'text-slate-400'">#{{ v.id }} · {{ formatDate(v.created_at) }}</div>
           </div>
-          <button v-if="canWrite" :disabled="isSubmitting" class="rounded bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700 disabled:opacity-40" @click="restoreSnapshot(v.id)">
+          <button v-if="canWrite" :disabled="isSubmitting" class="rounded px-2 py-1 text-[11px] font-medium disabled:opacity-40" :class="isLight ? 'bg-slate-200 text-slate-800 hover:bg-slate-300' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'" @click="restoreSnapshot(v.id)">
             Restore
           </button>
         </div>
@@ -301,26 +302,26 @@ onMounted(() => {
     </div>
 
     <div v-else class="space-y-2 text-xs">
-      <p class="text-slate-400">Create a role-scoped invite link for this board.</p>
-      <ul class="space-y-1 rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-[11px] text-slate-300">
-        <li><strong class="text-slate-100">Viewer:</strong> view canvas &amp; live cursors</li>
-        <li><strong class="text-slate-100">Commenter:</strong> view + post comments &amp; @mentions</li>
-        <li><strong class="text-slate-100">Editor:</strong> full editing, AI Facilitator &amp; snapshots</li>
+      <p :class="isLight ? 'text-slate-600' : 'text-slate-400'">Create a role-scoped invite link for this board.</p>
+      <ul class="space-y-1 rounded-lg border p-2 text-[11px]" :class="isLight ? 'border-slate-200 bg-slate-50 text-slate-600' : 'border-slate-800 bg-slate-950/70 text-slate-300'">
+        <li><strong :class="isLight ? 'text-slate-900' : 'text-slate-100'">Viewer:</strong> view canvas &amp; live cursors</li>
+        <li><strong :class="isLight ? 'text-slate-900' : 'text-slate-100'">Commenter:</strong> view + post comments &amp; @mentions</li>
+        <li><strong :class="isLight ? 'text-slate-900' : 'text-slate-100'">Editor:</strong> full editing, AI Facilitator &amp; snapshots</li>
       </ul>
       <div class="flex gap-1.5">
-        <select v-model="shareRole" aria-label="Share link role" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+        <select v-model="shareRole" aria-label="Share link role" class="flex-1 rounded-lg border px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500" :class="isLight ? 'border-slate-300 bg-slate-50 text-slate-900' : 'border-slate-700 bg-slate-950 text-slate-100'">
           <option value="viewer">Viewer</option>
           <option value="commenter">Commenter</option>
           <option value="editor">Editor</option>
         </select>
-        <button :disabled="role !== 'owner'" class="rounded bg-indigo-600 px-3 py-1.5 text-white disabled:opacity-40" @click="generateShareLink">
+        <button :disabled="role !== 'owner'" class="rounded bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-40" @click="generateShareLink">
           Create
         </button>
       </div>
-      <p v-if="role !== 'owner'" class="text-[11px] text-amber-300">Only the board owner can create share links.</p>
+      <p v-if="role !== 'owner'" class="text-[11px]" :class="isLight ? 'text-amber-700' : 'text-amber-300'">Only the board owner can create share links.</p>
       <div v-if="shareUrl" class="flex gap-1.5">
-        <input :value="shareUrl" readonly aria-label="Share link URL" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-[11px] text-indigo-300" />
-        <button type="button" class="rounded bg-slate-800 px-2.5 py-1.5 text-[11px] hover:bg-slate-700" @click="copyShareUrl">
+        <input :value="shareUrl" readonly aria-label="Share link URL" class="flex-1 rounded-lg border px-2 py-1.5 text-[11px]" :class="isLight ? 'border-slate-300 bg-slate-50 text-indigo-700' : 'border-slate-700 bg-slate-950 text-indigo-300'" />
+        <button type="button" class="rounded px-2.5 py-1.5 text-[11px] font-medium" :class="isLight ? 'bg-slate-200 text-slate-800 hover:bg-slate-300' : 'bg-slate-800 text-slate-100 hover:bg-slate-700'" @click="copyShareUrl">
           Copy
         </button>
       </div>
