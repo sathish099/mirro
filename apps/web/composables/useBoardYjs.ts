@@ -63,6 +63,8 @@ export function useBoardYjs(opts: {
   const status = ref<'connecting' | 'connected' | 'offline'>('connecting')
   const canUndo = ref(false)
   const canRedo = ref(false)
+  const aiUndoStack = ref<string[][]>([])
+  const canUndoAi = computed(() => aiUndoStack.value.length > 0)
 
   const doc = new Y.Doc()
   const objectsMap = doc.getMap<Y.Map<any>>('objects')
@@ -106,6 +108,18 @@ export function useBoardYjs(opts: {
       syncObjectsFromYjs()
     })
   }
+
+  objectsMap.observe((event) => {
+    const addedAiIds: string[] = []
+    event.changes.keys.forEach((change, key) => {
+      if (change.action === 'add' && key.startsWith('ai-')) {
+        addedAiIds.push(key)
+      }
+    })
+    if (addedAiIds.length > 0) {
+      aiUndoStack.value = [...aiUndoStack.value, addedAiIds]
+    }
+  })
 
   objectsMap.observeDeep(() => {
     scheduleSync()
@@ -277,6 +291,18 @@ export function useBoardYjs(opts: {
     refreshUndoState()
   }
 
+  const undoAiEdit = () => {
+    if (aiUndoStack.value.length === 0) return
+    const lastBatch = aiUndoStack.value[aiUndoStack.value.length - 1]
+    aiUndoStack.value = aiUndoStack.value.slice(0, -1)
+    doc.transact(() => {
+      for (const id of lastBatch) {
+        objectsMap.delete(id)
+      }
+    }, LOCAL_ORIGIN)
+    refreshUndoState()
+  }
+
   const destroy = () => {
     disposed = true
     if (rafId !== null) {
@@ -298,12 +324,14 @@ export function useBoardYjs(opts: {
     status,
     canUndo,
     canRedo,
+    canUndoAi,
     createObject,
     updateObject,
     deleteObject,
     setCursor,
     undo,
     redo,
+    undoAiEdit,
     destroy,
   }
 }
