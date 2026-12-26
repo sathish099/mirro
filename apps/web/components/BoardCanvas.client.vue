@@ -35,6 +35,40 @@ const activeTool = ref<'select' | BoardObjectType>('select')
 const selectedId = ref<string | null>(null)
 const editingId = ref<string | null>(null)
 const connectorSourceId = ref<string | null>(null)
+const roleMenuOpen = ref(false)
+const theme = ref<'light' | 'dark'>(
+  import.meta.client && localStorage.getItem('mirro_theme') === 'dark' ? 'dark' : 'light'
+)
+const isLight = computed(() => theme.value === 'light')
+
+function toggleTheme() {
+  theme.value = isLight.value ? 'dark' : 'light'
+  if (import.meta.client) {
+    localStorage.setItem('mirro_theme', theme.value)
+  }
+}
+
+const normalizedRole = computed(() => (props.role || 'editor').toLowerCase())
+const roleLabel = computed(() => {
+  switch (normalizedRole.value) {
+    case 'owner':
+      return 'Owner'
+    case 'editor':
+      return 'Editor'
+    case 'commenter':
+      return 'Commenter'
+    default:
+      return 'Viewer'
+  }
+})
+const rolePermissions = computed(() => [
+  { label: 'View board & live cursors', allowed: true },
+  { label: 'Post comments & @mentions', allowed: ['owner', 'editor', 'commenter'].includes(normalizedRole.value) },
+  { label: 'Create, edit & move objects', allowed: ['owner', 'editor'].includes(normalizedRole.value) },
+  { label: 'Run AI Facilitator & undo', allowed: ['owner', 'editor'].includes(normalizedRole.value) },
+  { label: 'Save & restore snapshots', allowed: ['owner', 'editor'].includes(normalizedRole.value) },
+  { label: 'Create share links', allowed: normalizedRole.value === 'owner' },
+])
 
 // AI Facilitator state
 const aiMenuOpen = ref(false)
@@ -43,14 +77,14 @@ const aiJob = ref<{ id: string; type: 'cluster' | 'diagram' | 'summary'; status:
 const aiError = ref('')
 
 const COLOR_SWATCHES = ['#fef08a', '#bae6fd', '#bbf7d0', '#fbcfe8', '#e2e8f0', '#1e293b'] as const
-const TOOL_ITEMS: Array<{ id: 'select' | BoardObjectType; label: string; glyph: string }> = [
-  { id: 'select', label: 'Select', glyph: '↖' },
-  { id: 'sticky', label: 'Sticky note', glyph: '▤' },
-  { id: 'rect', label: 'Rectangle', glyph: '▭' },
-  { id: 'ellipse', label: 'Ellipse', glyph: '◯' },
-  { id: 'text', label: 'Text', glyph: 'T' },
-  { id: 'connector', label: 'Connector', glyph: '↗' },
-  { id: 'frame', label: 'Frame', glyph: '⌗' },
+const TOOL_ITEMS: Array<{ id: 'select' | BoardObjectType; label: string; glyph: string; key: string }> = [
+  { id: 'select', label: 'Select (V)', glyph: '↖', key: 'v' },
+  { id: 'sticky', label: 'Sticky note (N)', glyph: '▤', key: 'n' },
+  { id: 'rect', label: 'Rectangle (R)', glyph: '▭', key: 'r' },
+  { id: 'ellipse', label: 'Ellipse (O)', glyph: '◯', key: 'o' },
+  { id: 'text', label: 'Text (T)', glyph: 'T', key: 't' },
+  { id: 'connector', label: 'Connector (C)', glyph: '↗', key: 'c' },
+  { id: 'frame', label: 'Frame (F)', glyph: '⌗', key: 'f' },
 ]
 
 watch(selectedId, (id) => {
@@ -140,6 +174,7 @@ function defaultSize(type: BoardObjectType) {
 
 function onCanvasPointerDown(e: PointerEvent) {
   aiMenuOpen.value = false
+  roleMenuOpen.value = false
   const world = screenToWorld(e.clientX, e.clientY)
 
   if (!canEdit.value || e.button === 1 || e.shiftKey || activeTool.value === 'select') {
@@ -345,6 +380,7 @@ function isEditableTarget(el: Element | null): boolean {
 function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     aiMenuOpen.value = false
+    roleMenuOpen.value = false
     connectorSourceId.value = null
     activeTool.value = 'select'
     editingId.value = null
@@ -358,6 +394,11 @@ function onKeyDown(e: KeyboardEvent) {
     e.preventDefault()
     if (e.shiftKey) board.redo()
     else board.undo()
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
+    if (selectedId.value && !isEditableTarget(document.activeElement)) {
+      e.preventDefault()
+      duplicateSelected()
+    }
   } else if (e.key === 'Delete' || e.key === 'Backspace') {
     if (selectedId.value && !isEditableTarget(document.activeElement)) {
       board.deleteObject(selectedId.value)
@@ -366,6 +407,18 @@ function onKeyDown(e: KeyboardEvent) {
   } else if (e.key === 'Enter' && selectedId.value && !isEditableTarget(document.activeElement)) {
     e.preventDefault()
     focusObjectTextarea(selectedId.value)
+  } else if (
+    !selectedId.value &&
+    !isEditableTarget(document.activeElement) &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey
+  ) {
+    const matched = TOOL_ITEMS.find((t) => t.key === e.key.toLowerCase())
+    if (matched) {
+      activeTool.value = matched.id
+      connectorSourceId.value = null
+    }
   } else if (
     selectedId.value &&
     !isEditableTarget(document.activeElement) &&
@@ -377,6 +430,26 @@ function onKeyDown(e: KeyboardEvent) {
     // Miro-style: typing while an object is selected immediately enters edit mode
     focusObjectTextarea(selectedId.value)
   }
+}
+
+function duplicateSelected() {
+  if (!canEdit.value || !selectedObject.value) return
+  const src = selectedObject.value
+  const newId = board.createObject({
+    type: src.type,
+    x: src.x + 28,
+    y: src.y + 28,
+    w: src.w,
+    h: src.h,
+    text: src.text,
+    fill: src.fill,
+  })
+  selectedId.value = newId
+}
+
+function selectConnector(id: string) {
+  selectedId.value = id
+  editingId.value = null
 }
 
 function deleteSelected() {
@@ -510,18 +583,25 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="relative h-screen w-screen overflow-hidden bg-slate-950 text-slate-100 select-none">
+  <div
+    class="relative h-screen w-screen overflow-hidden select-none transition-colors"
+    :class="isLight ? 'bg-slate-50 text-slate-900' : 'bg-slate-950 text-slate-100'"
+  >
     <!-- Top-Left Board Header -->
-    <header class="fixed top-3 left-3 z-20 flex items-center gap-2 rounded-xl border border-slate-700/90 bg-slate-900/95 px-3 py-1.5 shadow-xl backdrop-blur">
+    <header
+      class="fixed top-3 left-3 z-20 flex items-center gap-2 rounded-xl border px-3 py-1.5 shadow-lg backdrop-blur"
+      :class="isLight ? 'border-slate-200 bg-white/95' : 'border-slate-700/90 bg-slate-900/95'"
+    >
       <NuxtLink
         to="/"
         title="Back to workspaces"
-        class="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-sm font-semibold tracking-tight text-white hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        class="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-sm font-semibold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        :class="isLight ? 'text-slate-900 hover:bg-slate-100' : 'text-white hover:bg-slate-800'"
       >
-        <span class="inline-block h-2.5 w-2.5 rounded-sm bg-indigo-500" aria-hidden="true" />
+        <span class="inline-block h-2.5 w-2.5 rounded-sm bg-indigo-600" aria-hidden="true" />
         Mirro
       </NuxtLink>
-      <span class="h-4 w-px bg-slate-700" aria-hidden="true" />
+      <span class="h-4 w-px" :class="isLight ? 'bg-slate-200' : 'bg-slate-700'" aria-hidden="true" />
       <span class="hidden text-xs text-slate-400 sm:inline">#{{ props.boardId.slice(0, 8) }}</span>
       <span
         role="status"
@@ -529,18 +609,60 @@ onBeforeUnmount(() => {
         class="rounded-full px-2 py-0.5 text-[11px] font-semibold"
         :class="
           board.status.value === 'connected'
-            ? 'bg-emerald-950 text-emerald-300'
+            ? (isLight ? 'bg-emerald-50 text-emerald-700' : 'bg-emerald-950 text-emerald-300')
             : board.status.value === 'offline'
-              ? 'bg-rose-950 text-rose-300'
-              : 'bg-amber-950 text-amber-300'
+              ? (isLight ? 'bg-rose-50 text-rose-700' : 'bg-rose-950 text-rose-300')
+              : (isLight ? 'bg-amber-50 text-amber-700' : 'bg-amber-950 text-amber-300')
         "
       >
         {{ board.status.value }}
       </span>
-      <span v-if="!canEdit" class="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-        {{ props.role === 'commenter' ? 'Comment only' : 'View only' }}
-      </span>
+      <button
+        type="button"
+        title="View role permissions"
+        :aria-expanded="roleMenuOpen"
+        class="rounded-full px-2 py-0.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        :class="
+          isLight
+            ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+            : 'bg-slate-800 text-indigo-300 hover:bg-slate-700'
+        "
+        @click="roleMenuOpen = !roleMenuOpen"
+      >
+        {{ roleLabel }}
+      </button>
+      <button
+        type="button"
+        :aria-label="isLight ? 'Switch to dark theme' : 'Switch to light theme'"
+        :title="isLight ? 'Switch to dark theme' : 'Switch to light theme'"
+        class="rounded-md px-1.5 py-0.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        :class="isLight ? 'text-slate-600 hover:bg-slate-100' : 'text-slate-300 hover:bg-slate-800'"
+        @click="toggleTheme"
+      >
+        {{ isLight ? '🌙' : '☀️' }}
+      </button>
     </header>
+
+    <!-- Role & Permissions Popover -->
+    <div
+      v-if="roleMenuOpen"
+      class="fixed top-14 left-3 z-30 w-64 rounded-xl border p-3 text-xs shadow-2xl backdrop-blur"
+      :class="isLight ? 'border-slate-200 bg-white/95 text-slate-800' : 'border-slate-700 bg-slate-900/95 text-slate-100'"
+    >
+      <div class="mb-2 flex items-center justify-between">
+        <span class="font-semibold">Your role: {{ roleLabel }}</span>
+        <button type="button" aria-label="Close role menu" class="text-slate-400 hover:text-slate-600" @click="roleMenuOpen = false">&times;</button>
+      </div>
+      <ul class="space-y-1">
+        <li v-for="perm in rolePermissions" :key="perm.label" class="flex items-center gap-1.5">
+          <span :class="perm.allowed ? 'text-emerald-600' : 'text-slate-400'">{{ perm.allowed ? '✓' : '✕' }}</span>
+          <span :class="perm.allowed ? '' : 'text-slate-400 line-through'">{{ perm.label }}</span>
+        </li>
+      </ul>
+      <p class="mt-2 border-t pt-2 text-[11px] text-slate-500" :class="isLight ? 'border-slate-200' : 'border-slate-800'">
+        Roles are assigned when you create a board (Owner) or redeem a share link from the Share tab.
+      </p>
+    </div>
 
     <!-- Top-Right Presence Avatars -->
     <div v-if="board.cursors.value.length > 0" class="fixed top-3 right-3 z-20 flex items-center -space-x-1.5 rounded-xl border border-slate-700/90 bg-slate-900/95 px-2.5 py-1.5 shadow-xl backdrop-blur" aria-label="Active collaborators">
@@ -705,6 +827,15 @@ onBeforeUnmount(() => {
       <span class="mx-0.5 h-4 w-px bg-slate-700" aria-hidden="true" />
       <button
         type="button"
+        aria-label="Duplicate selected object"
+        title="Duplicate (Ctrl+D)"
+        class="rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        @click="duplicateSelected"
+      >
+        Duplicate
+      </button>
+      <button
+        type="button"
         aria-label="Delete selected object"
         title="Delete (Backspace)"
         class="rounded px-1.5 py-0.5 text-[11px] font-medium text-rose-300 hover:bg-rose-950/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
@@ -729,7 +860,9 @@ onBeforeUnmount(() => {
       class="h-full w-full touch-none"
       :class="activeTool === 'select' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'"
       :style="{
-        backgroundImage: 'radial-gradient(rgba(148,163,184,0.22) 1px, transparent 1px)',
+        backgroundImage: isLight
+          ? 'radial-gradient(rgba(100,116,139,0.28) 1px, transparent 1px)'
+          : 'radial-gradient(rgba(148,163,184,0.22) 1px, transparent 1px)',
         backgroundSize: `${Math.max(12, 24 * zoom)}px ${Math.max(12, 24 * zoom)}px`,
         backgroundPosition: `${pan.x}px ${pan.y}px`,
       }"
@@ -743,12 +876,21 @@ onBeforeUnmount(() => {
         <!-- Connectors SVG Overlay -->
         <svg class="pointer-events-none absolute top-0 left-0 overflow-visible" width="1" height="1">
           <template v-for="obj in visibleObjects" :key="`conn-${obj.id}`">
-            <line
-              v-if="obj.type === 'connector'"
-              v-bind="connectorEndpoints(obj)"
-              stroke="#94a3b8"
-              stroke-width="2.5"
-            />
+            <g v-if="obj.type === 'connector'">
+              <line
+                v-bind="connectorEndpoints(obj)"
+                :stroke="selectedId === obj.id ? '#6366f1' : isLight ? '#64748b' : '#94a3b8'"
+                :stroke-width="selectedId === obj.id ? 3.5 : 2.5"
+              />
+              <line
+                v-if="canEdit"
+                v-bind="connectorEndpoints(obj)"
+                stroke="transparent"
+                stroke-width="14"
+                class="pointer-events-stroke cursor-pointer"
+                @pointerdown.stop="selectConnector(obj.id)"
+              />
+            </g>
           </template>
         </svg>
 
@@ -780,8 +922,8 @@ onBeforeUnmount(() => {
               top: `${obj.y}px`,
               width: `${obj.w}px`,
               height: `${obj.h}px`,
-              backgroundColor: obj.fill || '#fef08a',
-              color: obj.type === 'text' || obj.fill === '#1e293b' ? '#f8fafc' : '#0f172a',
+              backgroundColor: obj.type === 'frame' && isLight ? 'rgba(241,245,249,0.75)' : (obj.fill || '#fef08a'),
+              color: obj.type === 'text' ? (isLight ? '#0f172a' : '#f8fafc') : (obj.fill === '#1e293b' ? '#f8fafc' : '#0f172a'),
             }"
             @pointerdown="(e) => onObjectPointerDown(e, obj)"
             @dblclick.stop="startEditing(obj.id)"
@@ -792,7 +934,7 @@ onBeforeUnmount(() => {
               :aria-label="`${obj.type} text`"
               class="h-full w-full resize-none bg-transparent p-2 text-sm outline-none select-text"
               :class="[
-                obj.type === 'frame' ? 'text-xs font-semibold text-sky-200' : '',
+                obj.type === 'frame' ? (isLight ? 'text-xs font-semibold text-slate-600' : 'text-xs font-semibold text-sky-200') : '',
                 editingId === obj.id ? 'pointer-events-auto cursor-text' : 'pointer-events-none',
               ]"
               @pointerdown="(e) => editingId === obj.id && e.stopPropagation()"

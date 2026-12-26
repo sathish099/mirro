@@ -277,6 +277,11 @@ onMounted(() => {
 
     <div v-else class="space-y-2 text-xs">
       <p class="text-slate-400">Create a role-scoped invite link for this board.</p>
+      <ul class="space-y-1 rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-[11px] text-slate-300">
+        <li><strong class="text-slate-100">Viewer:</strong> view canvas &amp; live cursors</li>
+        <li><strong class="text-slate-100">Commenter:</strong> view + post comments &amp; @mentions</li>
+        <li><strong class="text-slate-100">Editor:</strong> full editing, AI Facilitator &amp; snapshots</li>
+      </ul>
       <div class="flex gap-1.5">
         <select v-model="shareRole" aria-label="Share link role" class="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
           <option value="viewer">Viewer</option>
