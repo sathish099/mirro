@@ -173,6 +173,11 @@ async function generateShareLink() {
   }
 }
 
+function openShare() {
+  activeTab.value = 'share'
+  isOpen.value = true
+}
+
 onMounted(() => {
   if (import.meta.client && window.innerWidth < 768) {
     isOpen.value = false
@@ -183,6 +188,16 @@ onMounted(() => {
 </script>
 
 <template>
+  <!-- Prominent Top-Right Share Button (Miro/Figma style) -->
+  <button
+    type="button"
+    aria-label="Share board"
+    class="fixed top-3 right-3 z-40 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+    @click="openShare"
+  >
+    Share
+  </button>
+
   <button
     v-if="!isOpen"
     type="button"
