@@ -21,6 +21,8 @@ export interface BoardObject {
   h: number
   text: string
   fill?: string
+  fontSize?: number
+  bold?: boolean
   fromId?: string
   toId?: string
 }
@@ -93,6 +95,8 @@ export function useBoardYjs(opts: {
         h: Number(entry.get('h') ?? 100),
         text: String(entry.get('text') ?? ''),
         fill: entry.get('fill') ? String(entry.get('fill')) : undefined,
+        fontSize: entry.get('fontSize') ? Number(entry.get('fontSize')) : undefined,
+        bold: entry.get('bold') !== undefined ? Boolean(entry.get('bold')) : undefined,
         fromId: entry.get('fromId') ? String(entry.get('fromId')) : undefined,
         toId: entry.get('toId') ? String(entry.get('toId')) : undefined,
       }
@@ -249,6 +253,8 @@ export function useBoardYjs(opts: {
       map.set('h', payload.h)
       map.set('text', payload.text)
       if (payload.fill) map.set('fill', payload.fill)
+      if (payload.fontSize) map.set('fontSize', payload.fontSize)
+      if (payload.bold !== undefined) map.set('bold', payload.bold)
       if (payload.fromId) map.set('fromId', payload.fromId)
       if (payload.toId) map.set('toId', payload.toId)
       objectsMap.set(id, map)

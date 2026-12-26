@@ -13,13 +13,30 @@ A realtime collaborative infinite whiteboard with an AI facilitator — built fo
 | **M5** | Comments, `@mentions`, notifications | Board- and object-pinned comments with `@mention` extraction and notifications (`routes/collab.ts`, `BoardCollaborationDrawer.vue`). |
 | **M6** | Async AI facilitator (`cluster`, `diagram`, `summary`) | BullMQ queue (`mirro-ai`) processed by `apps/worker`; commits mutations in a single `doc.transact(..., 'ai-worker')` and broadcasts deltas via Redis pub/sub (`mirro:board-updates`). |
 
+## Live Deployment
+
+- **Web Client (Netlify):** https://mirro-sathish.netlify.app/
+- **API + WebSocket + AI Worker (Render):** https://mirro-9hvo.onrender.com (`/health`)
+- **Database / Redis:** Neon Postgres + Upstash Redis (`rediss://` TLS)
+
 ## Architecture
+
+```mermaid
+flowchart LR
+  Web["apps/web (Nuxt 4 SPA)\nY.Doc + Awareness + y-indexeddb"] <-->|"WSS /yjs/:boardId\n+ HTTPS Bearer JWT"| Server["apps/server (Express + ws)\nSingle live Y.Doc per board"]
+  Server <--> DB[("Neon Postgres\nupdates + snapshots + versions")]
+  Server -->|"BullMQ enqueue"| Redis[("Upstash Redis (TLS)\nQueue + Pub/Sub")]
+  Redis --> Worker["apps/worker (BullMQ)\ncluster | diagram | summary"]
+  Worker -->|"persist delta"| DB
+  Worker -->|"mirro:board-updates"| Redis
+  Redis -->|"apply live delta"| Server
+```
 
 | Workspace | Stack | Role |
 | --- | --- | --- |
 | `apps/server` | Express, `ws`, Yjs, Postgres, Redis/BullMQ | REST API, JWT/RBAC, live `Y.Doc` rooms & `/yjs/:boardId` WS sync |
 | `apps/worker` | BullMQ, Yjs, Postgres, Redis | Async AI jobs (`cluster`, `diagram`, `summary`) broadcast via Redis pub/sub |
-| `apps/web` | Nuxt 4, Vue 3, Tailwind CSS, Yjs, `y-indexeddb` | Client-only collaborative canvas & collaboration drawer |
+| `apps/web` | Nuxt 4, Vue 3, Tailwind CSS, Yjs, `y-indexeddb` | Client-only collaborative canvas & collaboration drawer (light/dark theme) |
 
 ## Eval Test Hooks (`ENABLE_EVAL_HOOKS=true`)
 
